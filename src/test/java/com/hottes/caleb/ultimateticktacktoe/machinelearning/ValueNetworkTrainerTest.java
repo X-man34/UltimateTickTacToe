@@ -181,13 +181,26 @@ class ValueNetworkTrainerTest {
                                 {0,0,0}}
         };
 
-        double[][][][] expectedTensor = new double[][][][] {xChannel, oChannel, emptyChannel, activityChannel};
-
-        assertTrue(Arrays.deepEquals(xChannel, testTensor[0]), "X Channel not equal: Expected:\n" + Arrays.deepToString(xChannel) + "\n Actual:\n" + Arrays.deepToString(testTensor[0]));
-        assertTrue(Arrays.deepEquals(oChannel, testTensor[1]), "O Channel not equal: Expected:\n" + Arrays.deepToString(oChannel) + "\n Actual:\n" + Arrays.deepToString(testTensor[1]));
-        assertTrue(Arrays.deepEquals(emptyChannel, testTensor[2]), "Emptyness Channel not equal: Expected:\n" + Arrays.deepToString(emptyChannel) + "\n Actual:\n" + Arrays.deepToString(testTensor[2]));
-        assertTrue(Arrays.deepEquals(activityChannel, testTensor[3]), "Activity Channel not equal: Expected:\n" + Arrays.deepToString(activityChannel) + "\n Actual:\n" + Arrays.deepToString(testTensor[3]));
-        assertTrue(Arrays.deepEquals(expectedTensor, testTensor), "Tensors not equal: Expected:\n" + Arrays.deepToString(expectedTensor) + "\n Actual:\n" + Arrays.deepToString(testTensor));
+        //the channel is the last index of the tensor, not the first: the network is configured with the NDHWC data
+        //format (see ValueNetworkTrainer), so a data point is indexed [major board, minor row, minor col, channel].
+        //The expectations above are written out channel by channel because that is readable, so line them up here
+        //rather than comparing a [channel][board][row][col] array against a [board][row][col][channel] one.
+        double[][][][] expectedChannels = new double[][][][]{xChannel, oChannel, emptyChannel, activityChannel};
+        String[] channelNames = new String[]{"X", "O", "Emptyness", "Activity"};
+        int boardSize = 3;
+        for (int channel = 0; channel < expectedChannels.length; channel++) {
+            for (int board = 0; board < boardSize * boardSize; board++) {
+                for (int minorRow = 0; minorRow < boardSize; minorRow++) {
+                    for (int minorCol = 0; minorCol < boardSize; minorCol++) {
+                        assertEquals(expectedChannels[channel][board][minorRow][minorCol],
+                                testTensor[board][minorRow][minorCol][channel],
+                                channelNames[channel] + " channel wrong for major board " + board + ", minor square ("
+                                        + minorRow + ", " + minorCol + "). Whole tensor:\n"
+                                        + Arrays.deepToString(testTensor));
+                    }
+                }
+            }
+        }
 
     }
 }

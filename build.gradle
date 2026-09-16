@@ -58,8 +58,8 @@ tasks.withType(JavaCompile) {
 
 application {
   // mainModule = 'com.hottes.caleb.ultimateticktacktoe'
-  // mainClass = 'com.hottes.caleb.ultimateticktacktoe.Launcher'
-  mainClass = 'com.hottes.caleb.ultimateticktacktoe.machinelearning.PolicyNetworkTrainer'
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.Launcher'
+  // mainClass = 'com.hottes.caleb.ultimateticktacktoe.machinelearning.PolicyNetworkTrainer'
 }
 
 javafx {
@@ -164,3 +164,19 @@ jar {
 
 }
 
+
+// Plays the current engine against the snapshot of the old one (or against itself) and prints the score.
+// Usage: ./gradlew engineMatch --args="4 1 4 legacy"   (games, seconds per move, threads, opponent)
+tasks.register('puzzleDebug', JavaExec) {
+  group = 'verification'
+  description = 'Prints what the search thinks of every move in a known puzzle position'
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.benchmark.PuzzleDebug'
+}
+
+tasks.register('engineMatch', JavaExec) {
+  group = 'verification'
+  description = 'Plays the current MCTS engine against another engine to measure playing strength'
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.benchmark.EngineMatch'
+}

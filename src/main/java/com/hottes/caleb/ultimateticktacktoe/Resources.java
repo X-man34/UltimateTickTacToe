@@ -44,7 +44,13 @@ public class Resources {
     public static final int EVALUATION_ITERATION_HARD_LIMIT = 50000000;
     public static final int MAX_ITERS_USER_CAN_ENTER = 10000000;
 
-    public static final int MULTTHREADED_BATCH_SIZE = 100000;
+    /**
+     * how many search iterations a worker thread runs between two looks at the clock. Checking the time is not free
+     * but an iteration is short, so a small batch keeps the search responsive while the check stays in the noise.
+     * This used to be 100 000, which meant a unit of work practically never finished before the time was up: the
+     * iteration counter always reported zero and the scheduler could not tell how busy the threads were.
+     */
+    public static final int MULTTHREADED_BATCH_SIZE = 64;
 
     public static Optional<MultiLayerNetwork> valueNetwork = Optional.empty();//will try to load in static block
     public static Optional<MultiLayerNetwork> policyNetwork = Optional.empty();
@@ -108,10 +114,18 @@ public class Resources {
 
     }
 
-    public static final EvaluatorConfiguration DEFAULT_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(2, 1000, 10, 5, 0, true, false, Optional.empty(), Optional.empty());
-    public static final EvaluatorConfiguration EASY_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(2, 1000, 10, 1, 100, true, false, Optional.empty(), Optional.empty());
-    public static final EvaluatorConfiguration MEDIUM_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(2, 1000, 30, 25, 50, true, false, valueNetwork, policyNetwork);
-    public static final EvaluatorConfiguration HARD_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(2, 1000, 60, 25, 25, false, true, Optional.empty(), Optional.empty());
+    /**
+     * the exploration constant the search uses by default. The scores in the tree run from -1 to 1, twice the range
+     * UCB1 is usually written for, so this is the equivalent of the textbook sqrt(2) on a 0 to 1 scale.
+     */
+    public static final double DEFAULT_UCB_C = 1.4;
+
+    public static final EvaluatorConfiguration DEFAULT_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(DEFAULT_UCB_C, 1000, 5, 4, 0, true, false, Optional.empty(), Optional.empty());
+    //the difficulty presets differ in thinking time and in how often they throw a move away (stupidity), which is
+    //what gives a human a chance on the lower settings.
+    public static final EvaluatorConfiguration EASY_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(DEFAULT_UCB_C, 1000, 2, 1, 70, true, false, Optional.empty(), Optional.empty());
+    public static final EvaluatorConfiguration MEDIUM_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(DEFAULT_UCB_C, 1000, 5, 2, 15, true, false, Optional.empty(), Optional.empty());
+    public static final EvaluatorConfiguration HARD_EVALUATOR_CONFIGURATION = new EvaluatorConfiguration(DEFAULT_UCB_C, 1000, 10, 25, 0, false, true, Optional.empty(), Optional.empty());
 
 
     /**

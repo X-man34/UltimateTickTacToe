@@ -51,7 +51,9 @@ public class ImageRegressionDataSetIterator implements DataSetIterator {
             throw new IllegalArgumentException("Batch size must be positive");
         }
         this.batchSize = batchSize;
-        this.labelFile = new File(imageDir.getAbsolutePath() + "\\labels.csv");
+        //let File join the two, a hard coded backslash is only a separator on Windows and is a legal filename
+        //character everywhere else, so this never found the label file off Windows.
+        this.labelFile = new File(imageDir, "labels.csv");
         if (!labelFile.exists()) {
             throw new FileNotFoundException("Could not find label file: " + labelFile.getAbsolutePath());
         }

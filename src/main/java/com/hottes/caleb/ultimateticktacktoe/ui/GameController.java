@@ -21,6 +21,7 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.VBox;
 
 import java.awt.geom.Rectangle2D;
+import java.io.File;
 import java.util.Optional;
 
 /**
@@ -369,7 +370,10 @@ public class GameController {
     public void redoAction() {
 
         if (playerTwoEvaluatorConfig.isPresent()) {
-            playerTwoEvaluatorConfig.get().saveEvaluator("C:\\Users\\Caleb\\IdeaProjects\\UltimateTickTacToe\\evaluators\\goodValueNetwork.zip");
+            //relative to the working directory, an absolute path from one machine does not exist on anybody else's.
+            File evaluatorDir = new File("evaluators");
+            evaluatorDir.mkdirs();
+            playerTwoEvaluatorConfig.get().saveEvaluator(new File(evaluatorDir, "savedPlayerTwo.zip").getPath());
             System.out.println("Saved player two config");
         }else {
             System.out.println("No player two config to save. ");

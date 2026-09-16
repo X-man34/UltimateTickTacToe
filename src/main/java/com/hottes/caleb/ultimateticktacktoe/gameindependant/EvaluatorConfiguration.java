@@ -1,7 +1,6 @@
 package com.hottes.caleb.ultimateticktacktoe.gameindependant;
 
 import com.hottes.caleb.ultimateticktacktoe.machinelearning.ValueNetworkTrainer;
-import org.bytedeco.opencv.presets.opencv_core;
 import org.deeplearning4j.nn.multilayer.MultiLayerNetwork;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -18,7 +17,8 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
                                      boolean allowForcePlay, boolean maxMyCPU, Optional<MultiLayerNetwork> valueNetwork, Optional<MultiLayerNetwork> policyNetwork) {
 
     private static final String EVALUATOR_CONFIG_NAME = "evaluatorConfig.json";
-    private static final String TEMP_DIR = System.getenv("TEMP") + "\\ultimateTickTackToe\\";
+    private static final String TEMP_DIR = new File(System.getProperty("java.io.tmpdir"), "ultimateTickTackToe")
+            .getAbsolutePath() + File.separator;
     private static final String VALUE_NETWORK_NAME = "value";
     private static final String POLICY_NETWORK_NAME = "policy";
     @Override
@@ -93,7 +93,7 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
             }
 
             zipOut.close();
-            new File(TEMP_DIR).delete();
+            deleteTempDir();
 
         } catch (IOException e) {
             e.printStackTrace();
@@ -102,12 +102,27 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
 
     }
 
+    /**
+     * removes the scratch directory this class unpacks into. A directory has to be empty before it can be deleted,
+     * which the old single delete call quietly ignored, leaving the files behind for the next load to pick up.
+     */
+    private static void deleteTempDir() {
+        File tempDir = new File(TEMP_DIR);
+        File[] leftOvers = tempDir.listFiles();
+        if (leftOvers != null) {
+            for (File leftOver : leftOvers) {
+                leftOver.delete();
+            }
+        }
+        tempDir.delete();
+    }
+
     public static EvaluatorConfiguration getInstance(File saveZipFile) throws IOException {
 
         //unzip the file
         ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(saveZipFile));
         ZipEntry zipEntry;
-        System.out.println(TEMP_DIR);
+        new File(TEMP_DIR).mkdirs();
         while ((zipEntry = zipInputStream.getNextEntry()) != null) {
             File newFile = new File(TEMP_DIR, zipEntry.getName());
 
@@ -142,14 +157,17 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
         for (int i = 0; i < neuralNets.length(); i++) {
             String networkName = neuralNets.getString(i);
 
+            //arrow labels, the old colon labels fell through, so loading a config that only had a value network in
+            //it also loaded that same value network as the policy network.
             switch (networkName) {
-                case "value":
-                    valueNetwork = Optional.of(MultiLayerNetwork.load(new File(TEMP_DIR + networkName + ".zip"), false));
-                case "policy":
-                    policyNetwork = Optional.of(MultiLayerNetwork.load(new File(TEMP_DIR + networkName + ".zip"), false));
+                case VALUE_NETWORK_NAME ->
+                        valueNetwork = Optional.of(MultiLayerNetwork.load(new File(TEMP_DIR + networkName + ".zip"), false));
+                case POLICY_NETWORK_NAME ->
+                        policyNetwork = Optional.of(MultiLayerNetwork.load(new File(TEMP_DIR + networkName + ".zip"), false));
+                default -> System.out.println("Ignoring unknown neural network in evaluator config: " + networkName);
             }
         }
-        new File(TEMP_DIR).delete();
+        deleteTempDir();
 
         return new EvaluatorConfiguration(jsonObject.optDouble("UCB_C", 2),
                 jsonObject.optInt("MaxRolloutDepth", 1000),

@@ -43,8 +43,10 @@ public abstract class NetworkTrainer {
         SplitTestAndTrain testAndTrain = dataFromFile.splitTestAndTrain(trainTestRatio);
         DataSet trainingData = testAndTrain.getTrain();
         DataSet testData = testAndTrain.getTest();
-        writeDataSet(trainingData, dataDumpDir + "\\train\\", boardSize, scaleFactor);
-        writeDataSet(testData, dataDumpDir + "\\test\\", boardSize, scaleFactor);
+        //File.separator, not a hard coded backslash: these paths are handed straight to File and a backslash is
+        //just an ordinary character in a filename outside of Windows.
+        writeDataSet(trainingData, new File(dataDumpDir, "train").getPath() + File.separator, boardSize, scaleFactor);
+        writeDataSet(testData, new File(dataDumpDir, "test").getPath() + File.separator, boardSize, scaleFactor);
 
 
     }

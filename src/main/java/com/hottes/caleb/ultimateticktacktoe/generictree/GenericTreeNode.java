@@ -12,9 +12,12 @@ import java.util.regex.Pattern;
 
 public class GenericTreeNode<T> {
 
-    private T data;
-    private List<GenericTreeNode<T>> children;
-    private GenericTreeNode<T> parent;
+    //volatile so that the search threads can read the node without taking its lock. children is only ever
+    //replaced as a whole (see setChildren), never grown in place by the search, so publishing the new list through a
+    //volatile field is enough for another thread to see a fully built list of children.
+    private volatile T data;
+    private volatile List<GenericTreeNode<T>> children;
+    private volatile GenericTreeNode<T> parent;
 
     public GenericTreeNode() {
         super();
@@ -35,7 +38,7 @@ public class GenericTreeNode<T> {
         return this.parent;
     }
 
-    public synchronized List<GenericTreeNode<T>> getChildren() {
+    public List<GenericTreeNode<T>> getChildren() {
         return this.children;
     }
 
@@ -77,15 +80,15 @@ public class GenericTreeNode<T> {
         children.remove(index);
     }
 
-    public synchronized GenericTreeNode<T> getChildAt(int index) throws IndexOutOfBoundsException {
+    public GenericTreeNode<T> getChildAt(int index) throws IndexOutOfBoundsException {
         return children.get(index);
     }
 
-    public synchronized T getData() {
+    public T getData() {
         return this.data;
     }
 
-    public synchronized void setData(T data) {
+    public void setData(T data) {
         this.data = data;
     }
 

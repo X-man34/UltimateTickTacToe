@@ -294,7 +294,78 @@ public class BoardState extends GameState {
     @Override
     public double getEvaluation() {
         updateState();
-        return getTicTacToeEvaluationBruteForce(state);
+        return getUltimateEvaluation(state);
+    }
+
+    /**
+     * Evaluates the major board of an ultimate tick tack toe game.
+     * <p>
+     * This can not use {@link BoardState#getTicTacToeEvaluationBruteForce(double[][])} because the cells of the major
+     * board are not markers but the evaluations of the sub boards, and a drawn sub board evaluates to
+     * {@link Evaluation#DRAW} ({@code -0.25}). The brute force version only checks that three cells in a line are
+     * equal and non zero, so three drawn sub boards in a row used to be reported as a win for player two, which is
+     * not how the game works: a drawn sub board belongs to nobody and can never be part of a line.
+     * <p>
+     * A line only counts when all three sub boards were won by the same player. The game is a draw once every sub
+     * board is decided (won or drawn) and no player owns a line.
+     *
+     * @param majorState the major board, each cell holding the evaluation of the corresponding sub board
+     * @return 1 if player one has won, -1 if player two has won, -0.25 for a draw and 0 while the game is unfinished
+     */
+    public static double getUltimateEvaluation(double[][] majorState) {
+        int size = majorState.length;
+        for (int i = 0; i < size; i++) {
+            double rowWinner = lineWinner(majorState, i, 0, 0, 1, size);
+            if (rowWinner != 0) {
+                return rowWinner;
+            }
+            double colWinner = lineWinner(majorState, 0, i, 1, 0, size);
+            if (colWinner != 0) {
+                return colWinner;
+            }
+        }
+        double mainDiagonalWinner = lineWinner(majorState, 0, 0, 1, 1, size);
+        if (mainDiagonalWinner != 0) {
+            return mainDiagonalWinner;
+        }
+        double offDiagonalWinner = lineWinner(majorState, 0, size - 1, 1, -1, size);
+        if (offDiagonalWinner != 0) {
+            return offDiagonalWinner;
+        }
+        //nobody owns a line, so the game is only over if every sub board is decided.
+        for (double[] row : majorState) {
+            for (double cell : row) {
+                if (cell == Evaluation.IN_PROGRESS.label) {
+                    return Evaluation.IN_PROGRESS.label;
+                }
+            }
+        }
+        return Evaluation.DRAW.label;
+    }
+
+    /**
+     * walks a line of the major board and reports which player, if any, owns all of it.
+     * only the markers 1 and -1 count, anything else (in progress or drawn sub boards) breaks the line.
+     *
+     * @param majorState the major board
+     * @param startRow   the row the line starts on
+     * @param startCol   the column the line starts on
+     * @param rowStep    how much to step the row by
+     * @param colStep    how much to step the column by
+     * @param size       the board size
+     * @return 1 or -1 if that player owns the whole line, 0 otherwise
+     */
+    private static double lineWinner(double[][] majorState, int startRow, int startCol, int rowStep, int colStep, int size) {
+        double first = majorState[startRow][startCol];
+        if ((first != Evaluation.PLAYER_ONE_WIN.label) && (first != Evaluation.PLAYER_TWO_WIN.label)) {
+            return 0;
+        }
+        for (int step = 1; step < size; step++) {
+            if (majorState[startRow + (step * rowStep)][startCol + (step * colStep)] != first) {
+                return 0;
+            }
+        }
+        return first;
     }
 
 

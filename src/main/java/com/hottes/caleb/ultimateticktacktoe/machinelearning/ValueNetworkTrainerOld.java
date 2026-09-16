@@ -154,7 +154,7 @@ public class ValueNetworkTrainerOld extends NetworkTrainer {
 
 
     public static void main(String[] args) throws FileNotFoundException {
-        new ValueNetworkTrainerOld().train("C:\\Users\\Caleb\\IdeaProjects\\UltimateTickTacToe\\data\\");
+        new ValueNetworkTrainerOld().train(System.getProperty("dataDir", new File(System.getProperty("user.dir"), "data").getPath()) + File.separator);
     }
 
 }

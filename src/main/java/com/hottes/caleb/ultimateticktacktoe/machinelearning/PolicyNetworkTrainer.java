@@ -33,14 +33,16 @@ public class PolicyNetworkTrainer extends NetworkTrainer {
     @Override
     public void train(String baseDir) {
         try {
-//            preprocessPolicyImageInput("F:\\UltimateTickTackToeAITrainingData\\policyNetworkImageData\\", baseDir, "series1", .8, 3, 1);
+//            preprocessPolicyImageInput(new File(baseDir, "policyNetworkImageData").getPath(), baseDir, "series1", .8, 3, 1);
 //            System.exit(0);
-            String thisModelDir = baseDir + "models\\policyNetwork" + System.currentTimeMillis() + "\\";
+            String thisModelDir = new File(baseDir, "models" + File.separator + "policyNetwork" + System.currentTimeMillis()).getPath() + File.separator;
             new File(thisModelDir).mkdirs();
             outStream = new PrintStream(thisModelDir + "trainingLog.log");
-            String dataDir = "F:\\UltimateTickTackToeAITrainingData\\policyNetworkImageData\\";
-            String trainDir = dataDir + "train";
-            String testDir = dataDir + "test";
+            //the image data lives next to the rest of the training data instead of on some particular machine's F:
+            //drive. Override it with -DpolicyImageData=... if it is somewhere else.
+            String dataDir = System.getProperty("policyImageData", new File(baseDir, "policyNetworkImageData").getPath());
+            String trainDir = new File(dataDir, "train").getPath();
+            String testDir = new File(dataDir, "test").getPath();
 
             int height = 76;
             int width = 76;
@@ -212,11 +214,10 @@ public class PolicyNetworkTrainer extends NetworkTrainer {
         //printHelpString();
 
 
-        String folderPath = "C:\\Users\\Caleb\\IdeaProjects\\UltimateTickTacToe\\data\\";//for development
-//        Scanner scanner = new Scanner(System.in);
-//        File dataFolder = Resources.getDataFolderFromUser(scanner);
-        //String folderPath = dataFolder.getAbsolutePath();
-        new PolicyNetworkTrainer().train(folderPath + "\\");
+        //the data folder of this checkout by default, an absolute path from one developer's machine is of no use to
+        //anybody else. Pass another one with -DdataDir=...
+        String folderPath = System.getProperty("dataDir", new File(System.getProperty("user.dir"), "data").getPath());
+        new PolicyNetworkTrainer().train(folderPath + File.separator);
     }
 
     private static void printHelpString() {

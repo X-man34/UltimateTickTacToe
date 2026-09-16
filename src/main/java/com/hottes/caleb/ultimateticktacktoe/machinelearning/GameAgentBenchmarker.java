@@ -6,14 +6,12 @@ import com.hottes.caleb.ultimateticktacktoe.gameindependant.EvaluatorConfigurati
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.GameState;
 import com.hottes.caleb.ultimateticktacktoe.machinelearning.simulation.AdversarialGameSimulation;
 import com.hottes.caleb.ultimateticktacktoe.machinelearning.simulation.GameSimulationResult;
-import org.nd4j.shade.wstx.io.EBCDICCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.sql.SQLOutput;
 import java.util.EventListener;
 import java.util.Optional;
 import java.util.concurrent.Executors;
@@ -43,12 +41,27 @@ public class GameAgentBenchmarker {
     private int drawGames = 0;
     private final PrintStream console = System.out;
 
+    /**
+     * plays two saved or built in configurations against each other.
+     *
+     * @param args optionally the evaluator zip to load for player one, the number of games and the log file, all
+     *             relative to wherever the program is run from. Everything has a default so it also runs with no
+     *             arguments at all, which the hard coded absolute paths this used to contain did not.
+     */
     public static void main(String[] args) {
         try {
-            EvaluatorConfiguration playerOneConfig = EvaluatorConfiguration.getInstance(new File("C:\\Users\\Caleb\\IdeaProjects\\UltimateTickTacToe\\evaluators\\valueAndPolicy.zip"));
+            File playerOneFile = new File((args.length > 0) ? args[0]
+                    : new File("evaluators", "valueAndPolicy.zip").getPath());
+            int numGames = (args.length > 1) ? Integer.parseInt(args[1]) : 50;
+            File logFile = new File((args.length > 2) ? args[2]
+                    : new File("data" + File.separator + "logs", "benchmark.log").getPath());
+            if (logFile.getParentFile() != null) {
+                logFile.getParentFile().mkdirs();
+            }
+            EvaluatorConfiguration playerOneConfig = EvaluatorConfiguration.getInstance(playerOneFile);
             System.out.println(playerOneConfig.computeTime());
-            EvaluatorConfiguration playerTwoConfig = new EvaluatorConfiguration(2, 1000, 30, 20, 0, false, false, Optional.empty(), Optional.empty());
-            new GameAgentBenchmarker(playerOneConfig, playerTwoConfig, 50, new PrintStream("F:\\asdf.log"), 1).benchMarkAgents();
+            EvaluatorConfiguration playerTwoConfig = new EvaluatorConfiguration(Resources.DEFAULT_UCB_C, 1000, 30, 20, 0, false, false, Optional.empty(), Optional.empty());
+            new GameAgentBenchmarker(playerOneConfig, playerTwoConfig, numGames, new PrintStream(logFile), 1).benchMarkAgents();
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -75,7 +88,7 @@ public class GameAgentBenchmarker {
                 executor.submit(new BenchmarkingGameSimulation(playerOneConfig, playerTwoConfig, logger, i));
 
             }
-            while (completedGames < numGames - 1) {
+            while (completedGames < numGames) {
 
                 if (executor.getActiveCount() == 0) {
                     //try again in a sec to make sure they are reallly inactive
