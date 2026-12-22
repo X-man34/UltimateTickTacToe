@@ -3,15 +3,7 @@ plugins {
   id 'application'
   id 'org.openjfx.javafxplugin' version '0.0.13'
   id 'org.beryx.jlink' version '2.25.0'
-  id 'org.bytedeco.gradle-javacpp-platform' version '1.5.10'
 }
-
-// jar {
-//   // Exclude manifest files from all dependencies
-//   from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } } {
-//     exclude 'META-INF/*.MF' // Exclude all manifest files
-//   }
-// }
 
 
 
@@ -22,38 +14,8 @@ repositories {
   mavenCentral()
 }
 
-// javacpp and nd4j publish one native binary per OS+arch. Left to their defaults the
-// '-platform' artifacts pull binaries for every OS at once (~1.2GB of extra jars), so we
-// pin to a single one: the host platform by default, since jpackage cannot cross-compile
-// anyway. Override to target another, e.g. -PjavacppPlatform=linux-x86_64
-static String hostJavacppPlatform() {
-  String os = System.getProperty('os.name').toLowerCase()
-  String arch = System.getProperty('os.arch').toLowerCase()
-  String a
-  if (arch in ['x86_64', 'amd64']) {
-    a = 'x86_64'
-  } else if (arch in ['aarch64', 'arm64']) {
-    a = 'arm64'
-  } else if (arch in ['arm', 'armv7l']) {
-    a = 'armhf'
-  } else {
-    a = arch
-  }
-  if (os.contains('windows')) {
-    return "windows-$a"
-  }
-  if (os.contains('mac') || os.contains('darwin')) {
-    return "macosx-$a"
-  }
-  if (os.contains('linux')) {
-    return "linux-$a"
-  }
-  throw new GradleException("Unsupported build OS '$os'; set -PjavacppPlatform=... explicitly")
-}
-
 ext {
   junitVersion = '5.10.2'
-  javacppPlatform = findProperty('javacppPlatform') ?: hostJavacppPlatform()
 }
 
 sourceCompatibility = '22'
@@ -64,7 +26,7 @@ tasks.withType(JavaCompile) {
 }
 
 application {
-  //mainModule = 'com.hottes.caleb.ultimateticktacktoe'
+  // mainModule = 'com.hottes.caleb.ultimateticktacktoe'
   mainClass = 'com.hottes.caleb.ultimateticktacktoe.Launcher'
 }
 
@@ -79,63 +41,11 @@ dependencies {
   testImplementation("org.junit.jupiter:junit-jupiter-api:${junitVersion}")
   testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:${junitVersion}")
 
-  // https://mvnrepository.com/artifact/org.json/json
+    // https://mvnrepository.com/artifact/org.json/json
   implementation group: 'org.json', name: 'json', version: '20240303'
-// https://mvnrepository.com/artifact/org.junit.platform/junit-platform-suite
-  implementation group: 'org.junit.platform', name: 'junit-platform-suite', version: '1.11.0'
-// https://mvnrepository.com/artifact/org.openjdk.jol/jol-core
-  implementation group: 'org.openjdk.jol', name: 'jol-core', version: '0.17'
 
-
-//----------working------------
-  // https://mvnrepository.com/artifact/org.nd4j/nd4j-native
-  // nd4j-native-platform is an org.nd4j artifact, so javacppPlatform above does not
-  // prune it; depend on nd4j-native with an explicit classifier instead.
-  implementation group: 'org.nd4j', name: 'nd4j-native', version: '1.0.0-M2.1'
-  implementation group: 'org.nd4j', name: 'nd4j-native', version: '1.0.0-M2.1', classifier: javacppPlatform
-
-  // https://mvnrepository.com/artifact/org.deeplearning4j/deeplearning4j-core
-  //implementation group: 'org.deeplearning4j', name: 'deeplearning4j-core', version: '1.0.0-M2.1'
-
-  implementation('org.deeplearning4j:deeplearning4j-core:1.0.0-M2.1') {
-      exclude(group: 'ffmpeg-5.0-1.5.7-android-arm.jar')
-  }
-
-// https://mvnrepository.com/artifact/org.deeplearning4j/deeplearning4j-ui
-  implementation group: 'org.deeplearning4j', name: 'deeplearning4j-ui', version: '1.0.0-M2.1'
-
-
-// https://mvnrepository.com/artifact/ch.qos.logback/logback-classic
-  implementation group: 'ch.qos.logback', name: 'logback-classic', version: '1.5.9'
-
-
-  //------------------------experimental----------------------
-  implementation group: 'com.github.sh0nk', name: 'matplotlib4j', version: '0.5.0'
-
-  // https://mvnrepository.com/artifact/com.opencsv/opencsv
-  implementation group: 'com.opencsv', name: 'opencsv', version: '5.9'
-
-  implementation 'org.apache.commons:commons-math3:3.6.1'
-
-
-//  // https://mvnrepository.com/artifact/org.nd4j/nd4j-cuda-10.0-platform
-//  implementation group: 'org.nd4j', name: 'nd4j-cuda-11.4', version: '1.0.0-M2.1'
-//
-//
-////  // https://mvnrepository.com/artifact/org.nd4j/nd4j-native-platform
-////  implementation group: 'org.nd4j', name: 'nd4j-native-platform', version: '1.0.0-M2.1'
-//
-//  // https://mvnrepository.com/artifact/org.deeplearning4j/deeplearning4j-core
-//  implementation group: 'org.deeplearning4j', name: 'deeplearning4j-core', version: '1.0.0-M2.1'
-//
-//// https://mvnrepository.com/artifact/org.deeplearning4j/deeplearning4j-ui
-//  implementation group: 'org.deeplearning4j', name: 'deeplearning4j-ui', version: '1.0.0-M2.1'
-
-
-
-  //------------------------experimental----------------------
-
-
+  // BenchmarkingSuite
+  testImplementation group: 'org.junit.platform', name: 'junit-platform-suite', version: '1.11.0'
 }
 
 test {
@@ -170,3 +80,37 @@ jar {
 
 }
 
+
+// Plays the current engine against the snapshot of the old one (or against itself) and prints the score.
+// Usage: ./gradlew engineMatch --args="4 1 4 legacy"   (games, seconds per move, threads, opponent)
+tasks.register('puzzleDebug', JavaExec) {
+  group = 'verification'
+  description = 'Prints what the search thinks of every move in a known puzzle position'
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.benchmark.PuzzleDebug'
+}
+
+tasks.register('engineMatch', JavaExec) {
+  group = 'verification'
+  description = 'Plays the current MCTS engine against another engine to measure playing strength'
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.benchmark.EngineMatch'
+}
+
+// Network training workflow: selfPlay here, then tools/train/train.py (PyTorch), see CLAUDE.md.
+// Usage: ./gradlew selfPlay --args="data/selfplay/run1 360 1 20"   (outDir, games, seconds per move, parallel games)
+tasks.register('selfPlay', JavaExec) {
+  group = 'machine learning'
+  description = 'Plays the search against itself and saves the games as training data'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.machinelearning.SelfPlayGenerator'
+}
+
+// Times a network evaluation and a network guided search, see the class comment.
+// Usage: ./gradlew inferenceBenchmark --args="data/models/run1-torch/evaluator.zip 4"   (both arguments are optional)
+tasks.register('inferenceBenchmark', JavaExec) {
+  group = 'verification'
+  description = 'Shows where the time of a network guided search goes'
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'com.hottes.caleb.ultimateticktacktoe.benchmark.InferenceBenchmark'
+}

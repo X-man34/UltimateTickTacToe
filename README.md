@@ -16,21 +16,23 @@ row to win the game.
 - **Human vs. human, human vs. computer, or computer vs. computer.** Each of
   the two player slots is configured independently.
 - **MCTS engine** with multithreaded rollouts and a configurable time budget.
-- **Neural-network guidance.** A value network and a policy network
-  (`valueNetworkV1_1.zip` / `policyNetworkV1_0.zip`, bundled as resources) are
-  trained with Deeplearning4j and used by the MEDIUM difficulty preset.
+- **Optional neural-network guidance.** A value network and a policy network
+  can guide the search. They are trained with PyTorch (`tools/train/`),
+  stored as small `.uttn` files and run by a plain-Java inference class. None
+  is bundled yet: the networks trained so far do not beat plain search, so the
+  difficulty presets use plain MCTS. See [TRAINING.md](TRAINING.md) and
+  `tools/pipeline.sh` to generate data, train and evaluate in one command.
 - **Three presets — EASY, MEDIUM, HARD** — plus a **Custom** mode exposing the
   raw engine knobs: UCB C value, compute time, thread count, and whether
   force-play is allowed. See [MCTS_ANALYSIS.md](MCTS_ANALYSIS.md) for how the
   search uses them.
 - **Saveable engine configurations.** An `EvaluatorConfiguration` serialises to
-  a zip containing a JSON descriptor plus any neural nets it references; see
-  the prebuilt ones in `evaluators/`.
+  a zip containing a JSON descriptor plus any `.uttn` neural nets it references.
 
 ## Requirements
 
 - **JDK 22 or newer** (the build targets Java 22, and `jpackage` ships in the JDK).
-- Windows, Linux or macOS — see [Platform targeting](#platform-targeting).
+- Windows, Linux or macOS. The app is plain Java plus JavaFX, with no native machine-learning libraries, so nothing is pinned to a platform.
 - Extra tooling for building an installer, depending on the host:
 
   | Host    | Package types | Also needs                                                                         |
@@ -72,55 +74,19 @@ three from one machine short of a CI matrix or a VM.
 To build just the unpacked application directory instead of an installer, use
 `jpackage --type app-image`.
 
-## Platform targeting
-
-Left to their defaults, the `nd4j` and `javacpp` dependencies pull native
-binaries for *every* OS and architecture — Linux, macOS, Android, iOS and
-Windows — which added about 1.2 GB of jars. `build.gradle` therefore pins the
-build to exactly one platform, in two places:
-
-- `ext.javacppPlatform`, honoured by the `org.bytedeco.gradle-javacpp-platform`
-  plugin, which rewrites every bytedeco `*-platform` dependency to that single
-  platform.
-- `nd4j-native`, declared directly with the same string as its classifier,
-  because `nd4j-native-platform` is an `org.nd4j` artifact that the plugin
-  above does not rewrite.
-
-Both default to **the platform you are building on** (`windows-x86_64`,
-`linux-x86_64`, `macosx-arm64`, ...), which is what you want, since `jpackage`
-cannot cross-compile anyway. Override it if you need to:
-
-```
-./gradlew installDist -PjavacppPlatform=linux-x86_64
-```
-
-Without a matching native backend ND4J fails at startup, so only override this
-if you know the target has one.
-
-Not every bytedeco preset publishes a binary for every platform at these
-(2022-era) versions, so unusual targets may fail to resolve. **Apple Silicon
-is the most likely to hit this**: if a `macosx-arm64` artifact is missing,
-build with `-PjavacppPlatform=macosx-x86_64` and run under Rosetta. The
-Windows and Linux x86-64 paths are both known good.
-
-Note that the javacpp plugin version is deliberately `1.5.10` rather than
-`1.5.7` (the javacpp version the rest of the tree resolves to). On Gradle 8.8
-the 1.5.7 plugin fails with `NoSuchMethodException: getOriginalMetadata` and
-silently prunes nothing.
-
 ## Project layout
 
 ```
 src/main/java/com/hottes/caleb/ultimateticktacktoe/
   UltimateTickTackToe.java   JavaFX Application entry point
   Launcher.java              main class used by the jar/installer
-  Resources.java             shared constants, images, bundled networks
+  Resources.java             shared constants, images
   BoardState / SubBoardState game rules and state
   ui/                        menu, game screen, player configuration
   gameindependant/           game-agnostic engine, incl. mcts/
   generictree/               tree structure backing MCTS
-  machinelearning/           network training, data generation, benchmarking
-evaluators/                  saved engine configurations (.zip)
+  machinelearning/           board encoding, network inference, self-play data
+tools/train/                 PyTorch training scripts (uv project)
 data/                        training data, saved models, game logs
 docs/                        generated javadoc
 build-installer.bat          installer build script, Windows

@@ -1,0 +1,390 @@
+
+> Configure project :
+Project : => no module-info.java found
+
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :configJavafxRun
+> Task :run
+SLF4J(I): Connected with provider of type [ch.qos.logback.classic.spi.LogbackServiceProvider]
+13:27:40.707 [JavaFX Application Thread] INFO  org.nd4j.linalg.factory.Nd4jBackend - Loaded [CpuBackend] backend
+13:27:41.224 [JavaFX Application Thread] INFO  org.nd4j.nativeblas.NativeOpsHolder - Number of threads used for linear algebra: 12
+13:27:41.225 [JavaFX Application Thread] INFO  o.n.l.c.nativecpu.CpuNDArrayFactory - Binary level Generic x86 optimization level AVX512
+13:27:41.246 [JavaFX Application Thread] INFO  org.nd4j.nativeblas.Nd4jBlas - Number of threads used for OpenMP BLAS: 12
+13:27:41.260 [JavaFX Application Thread] INFO  o.n.l.a.o.e.DefaultOpExecutioner - Backend used: [CPU]; OS: [Windows 11]
+13:27:41.260 [JavaFX Application Thread] INFO  o.n.l.a.o.e.DefaultOpExecutioner - Cores: [24]; Memory: [15.8GB];
+13:27:41.260 [JavaFX Application Thread] INFO  o.n.l.a.o.e.DefaultOpExecutioner - Blas vendor: [OPENBLAS]
+13:27:41.262 [JavaFX Application Thread] INFO  o.n.linalg.cpu.nativecpu.CpuBackend - Backend build information:
+ GCC: "12.1.0"
+STD version: 201103L
+DEFAULT_ENGINE: samediff::ENGINE_CPU
+HAVE_FLATBUFFERS
+HAVE_OPENBLAS
+13:27:41.539 [JavaFX Application Thread] INFO  o.d.nn.multilayer.MultiLayerNetwork - Starting MultiLayerNetwork with WorkspaceModes set to [training: ENABLED; inference: ENABLED], cacheMode set to [NONE]
+Game thread starting
+Input detected: SubBoard (1, 1) Square(1, 1)
+New game Action Proposed: Action{majR=1, majC=1, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 10409664 iterations on 24 threads
+Searched as far ahead as: 12 moves
+Average traversal time: 0.0032759943068287316 ms
+Searched: 2978754 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=2, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 2) Square(0, 0)
+New game Action Proposed: Action{majR=2, majC=2, minR=0, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 10874496 iterations on 24 threads
+Searched as far ahead as: 13 moves
+Average traversal time: 0.0034318831879656766 ms
+Searched: 3168928 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=0, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 0) Square(1, 1)
+New game Action Proposed: Action{majR=0, majC=0, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 10914368 iterations on 24 threads
+Searched as far ahead as: 15 moves
+Average traversal time: 0.003808924163084844 ms
+Searched: 3208210 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=2, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 1) Square(1, 0)
+New game Action Proposed: Action{majR=2, majC=1, minR=1, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 10675008 iterations on 24 threads
+Searched as far ahead as: 16 moves
+Average traversal time: 0.003768240735744648 ms
+Searched: 3163340 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=0, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(1, 2)
+New game Action Proposed: Action{majR=1, majC=2, minR=1, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 11058752 iterations on 24 threads
+Searched as far ahead as: 19 moves
+Average traversal time: 0.004111494678603878 ms
+Searched: 3319354 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=2, minR=1, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 0) Square(0, 1)
+New game Action Proposed: Action{majR=1, majC=0, minR=0, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 11464192 iterations on 24 threads
+Searched as far ahead as: 24 moves
+Average traversal time: 0.004823104846813452 ms
+Searched: 3484519 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=1, minR=2, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 1) Square(2, 0)
+New game Action Proposed: Action{majR=2, majC=1, minR=2, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 12120384 iterations on 24 threads
+Searched as far ahead as: 29 moves
+Average traversal time: 0.004795145104313526 ms
+Searched: 3678852 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=0, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 2) Square(0, 2)
+New game Action Proposed: Action{majR=0, majC=2, minR=0, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 12411200 iterations on 24 threads
+Searched as far ahead as: 29 moves
+Average traversal time: 0.00475159533324739 ms
+Searched: 3785706 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=2, minR=2, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 1) Square(0, 0)
+New game Action Proposed: Action{majR=2, majC=1, minR=0, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 13469568 iterations on 24 threads
+Searched as far ahead as: 38 moves
+Average traversal time: 0.007123539522574146 ms
+Searched: 3413460 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 2) Square(1, 2)
+New game Action Proposed: Action{majR=0, majC=2, minR=1, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 19766272 iterations on 24 threads
+Searched as far ahead as: 35 moves
+Average traversal time: 0.009754596112003315 ms
+Searched: 3611008 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=2, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 2) Square(2, 2)
+New game Action Proposed: Action{majR=0, majC=2, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 18925824 iterations on 24 threads
+Searched as far ahead as: 33 moves
+Average traversal time: 0.009748056412233358 ms
+Searched: 2833837 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=0, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 1) Square(2, 2)
+New game Action Proposed: Action{majR=0, majC=1, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 23316608 iterations on 24 threads
+Searched as far ahead as: 39 moves
+Average traversal time: 0.01267079671279802 ms
+Searched: 3740653 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(2, 2)
+New game Action Proposed: Action{majR=1, majC=2, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 26189120 iterations on 24 threads
+Searched as far ahead as: 36 moves
+Average traversal time: 0.011085023093559463 ms
+Searched: 1803009 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=2, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 2) Square(2, 0)
+New game Action Proposed: Action{majR=2, majC=2, minR=2, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 26368128 iterations on 24 threads
+Searched as far ahead as: 33 moves
+Average traversal time: 0.012564449019664954 ms
+Searched: 1236409 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=0, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(0, 1)
+New game Action Proposed: Action{majR=1, majC=2, minR=0, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 24112832 iterations on 24 threads
+Searched as far ahead as: 31 moves
+Average traversal time: 0.011050008559757726 ms
+Searched: 4243050 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=1, minR=0, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 1) Square(1, 2)
+New game Action Proposed: Action{majR=0, majC=1, minR=1, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 25318720 iterations on 24 threads
+Searched as far ahead as: 27 moves
+Average traversal time: 0.010641296242464075 ms
+Searched: 5059410 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=2, minR=2, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 0) Square(2, 2)
+New game Action Proposed: Action{majR=2, majC=0, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 27231296 iterations on 24 threads
+Searched as far ahead as: 31 moves
+Average traversal time: 0.010614661894902101 ms
+Searched: 3937325 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=1, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 0) Square(2, 2)
+New game Action Proposed: Action{majR=1, majC=0, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 27337472 iterations on 24 threads
+Searched as far ahead as: 25 moves
+Average traversal time: 0.00927488832910373 ms
+Searched: 5803402 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 1) Square(2, 0)
+New game Action Proposed: Action{majR=1, majC=1, minR=2, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 31485440 iterations on 24 threads
+Searched as far ahead as: 25 moves
+Average traversal time: 0.00908556462923815 ms
+Searched: 4641042 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=0, minR=2, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 0) Square(1, 0)
+New game Action Proposed: Action{majR=2, majC=0, minR=1, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 43370944 iterations on 24 threads
+Searched as far ahead as: 18 moves
+Average traversal time: 0.007525199359276109 ms
+Searched: 1285229 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=0, minR=1, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 0) Square(2, 1)
+New game Action Proposed: Action{majR=1, majC=0, minR=2, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 52391040 iterations on 24 threads
+Searched as far ahead as: 16 moves
+Average traversal time: 0.001998223360330316 ms
+Searched: 8463 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=0, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 1) Square(0, 2)
+New game Action Proposed: Action{majR=0, majC=1, minR=0, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 134336064 iterations on 24 threads
+Searched as far ahead as: 4 moves
+Average traversal time: 2.2660333415753495E-4 ms
+Searched: 56 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(2, 1)
+New game Action Proposed: Action{majR=1, majC=2, minR=2, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 188729792 iterations on 24 threads
+Searched as far ahead as: 1 moves
+Average traversal time: 1.4033290515150888E-4 ms
+Searched: 0 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Game is over input no longer accepted
+Game Thread ending
+Game thread starting
+Input detected: SubBoard (1, 1) Square(1, 1)
+New game Action Proposed: Action{majR=1, majC=1, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 9423680 iterations on 24 threads
+Searched as far ahead as: 12 moves
+Average traversal time: 0.003729647016876634 ms
+Searched: 2698367 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=2, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 2) Square(2, 2)
+New game Action Proposed: Action{majR=2, majC=2, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 9815488 iterations on 24 threads
+Searched as far ahead as: 12 moves
+Average traversal time: 0.003830476895290382 ms
+Searched: 2854771 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 2) Square(2, 0)
+New game Action Proposed: Action{majR=0, majC=2, minR=2, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 10274816 iterations on 24 threads
+Searched as far ahead as: 14 moves
+Average traversal time: 0.004029658535977676 ms
+Searched: 3018012 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=0, minR=0, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 1) Square(0, 0)
+New game Action Proposed: Action{majR=0, majC=1, minR=0, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 10662656 iterations on 24 threads
+Searched as far ahead as: 17 moves
+Average traversal time: 0.003906625141053036 ms
+Searched: 3158879 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=1, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 0) Square(1, 2)
+New game Action Proposed: Action{majR=1, majC=0, minR=1, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 11498816 iterations on 24 threads
+Searched as far ahead as: 24 moves
+Average traversal time: 0.004476895708219002 ms
+Searched: 3483812 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=2, minR=1, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 0) Square(0, 2)
+New game Action Proposed: Action{majR=1, majC=0, minR=0, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 11357312 iterations on 24 threads
+Searched as far ahead as: 23 moves
+Average traversal time: 0.0047479544455589495 ms
+Searched: 3436117 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=2, minR=1, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 0) Square(2, 2)
+New game Action Proposed: Action{majR=1, majC=0, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 11135936 iterations on 24 threads
+Searched as far ahead as: 29 moves
+Average traversal time: 0.0052715820205863255 ms
+Searched: 3209305 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=0, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 1) Square(2, 1)
+New game Action Proposed: Action{majR=0, majC=1, minR=2, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 11752064 iterations on 24 threads
+Searched as far ahead as: 33 moves
+Average traversal time: 0.006124796461285439 ms
+Searched: 3426158 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=1, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 2) Square(0, 2)
+New game Action Proposed: Action{majR=0, majC=2, minR=0, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 17462400 iterations on 24 threads
+Searched as far ahead as: 39 moves
+Average traversal time: 0.010888881253435954 ms
+Searched: 3302389 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=2, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(1, 2)
+New game Action Proposed: Action{majR=1, majC=2, minR=1, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 13382400 iterations on 24 threads
+Searched as far ahead as: 43 moves
+Average traversal time: 0.007881545911047345 ms
+Searched: 3965887 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=2, minR=2, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 0) Square(2, 0)
+New game Action Proposed: Action{majR=2, majC=0, minR=2, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 17109376 iterations on 24 threads
+Searched as far ahead as: 41 moves
+Average traversal time: 0.008830187611751592 ms
+Searched: 4065470 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=0, minR=2, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 1) Square(2, 1)
+New game Action Proposed: Action{majR=2, majC=1, minR=2, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 14447424 iterations on 24 threads
+Searched as far ahead as: 33 moves
+Average traversal time: 0.006753591505309181 ms
+Searched: 4053851 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=1, minR=2, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 0) Square(1, 1)
+New game Action Proposed: Action{majR=2, majC=0, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 15722752 iterations on 24 threads
+Searched as far ahead as: 38 moves
+Average traversal time: 0.008324942096650764 ms
+Searched: 4358001 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=2, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 0) Square(0, 0)
+New game Action Proposed: Action{majR=2, majC=0, minR=0, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 16952128 iterations on 24 threads
+Searched as far ahead as: 38 moves
+Average traversal time: 0.007861195951328353 ms
+Searched: 4264269 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=2, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 1) Square(1, 1)
+New game Action Proposed: Action{majR=2, majC=1, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 17640192 iterations on 24 threads
+Searched as far ahead as: 35 moves
+Average traversal time: 0.007895492293961427 ms
+Searched: 4711201 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=1, majC=1, minR=2, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 1) Square(0, 1)
+New game Action Proposed: Action{majR=2, majC=1, minR=0, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 20199296 iterations on 24 threads
+Searched as far ahead as: 26 moves
+Average traversal time: 0.007964980561698785 ms
+Searched: 4555366 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=1, minR=0, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 1) Square(2, 0)
+New game Action Proposed: Action{majR=0, majC=1, minR=2, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 28469440 iterations on 24 threads
+Searched as far ahead as: 24 moves
+Average traversal time: 0.00788540273359785 ms
+Searched: 2832434 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=0, minR=0, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (0, 2) Square(1, 1)
+New game Action Proposed: Action{majR=0, majC=2, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 42782400 iterations on 24 threads
+Searched as far ahead as: 20 moves
+Average traversal time: 0.006782742436141965 ms
+Searched: 655747 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(2, 2)
+New game Action Proposed: Action{majR=1, majC=2, minR=2, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 52682368 iterations on 24 threads
+Searched as far ahead as: 17 moves
+Average traversal time: 0.004759030573568751 ms
+Searched: 181442 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=1, minC=2, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (1, 2) Square(0, 2)
+New game Action Proposed: Action{majR=1, majC=2, minR=0, minC=2, marker=1.0} with marker: 1.0
+Determined best move using: 66174336 iterations on 24 threads
+Searched as far ahead as: 14 moves
+Average traversal time: 0.0014685300355714941 ms
+Searched: 5865 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=2, minC=0, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 0) Square(1, 0)
+New game Action Proposed: Action{majR=2, majC=0, minR=1, minC=0, marker=1.0} with marker: 1.0
+Determined best move using: 128325568 iterations on 24 threads
+Searched as far ahead as: 7 moves
+Average traversal time: 2.502463110079513E-4 ms
+Searched: 1150 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=0, majC=0, minR=1, minC=1, marker=-1.0} with marker: -1.0
+Input detected: SubBoard (2, 2) Square(1, 1)
+New game Action Proposed: Action{majR=2, majC=2, minR=1, minC=1, marker=1.0} with marker: 1.0
+Determined best move using: 225961792 iterations on 24 threads
+Searched as far ahead as: 1 moves
+Average traversal time: 8.894424062630907E-5 ms
+Searched: 0 states
+Detected: 0 node expansion race conditions
+New game Action Proposed: Action{majR=2, majC=2, minR=0, minC=0, marker=-1.0} with marker: -1.0
+Game is over input no longer accepted
+Game Thread ending

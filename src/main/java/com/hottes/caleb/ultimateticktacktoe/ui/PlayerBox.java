@@ -2,6 +2,7 @@ package com.hottes.caleb.ultimateticktacktoe.ui;
 
 import com.hottes.caleb.ultimateticktacktoe.Resources;
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.EvaluatorConfiguration;
+import com.hottes.caleb.ultimateticktacktoe.machinelearning.BundledNetworks;
 import javafx.collections.FXCollections;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
@@ -9,6 +10,8 @@ import javafx.scene.control.*;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 
@@ -21,7 +24,7 @@ public class PlayerBox extends VBox {
 
     private final TextField nameField;
     private final ComboBox<Resources.PlayerType> playerTypeComboBox;
-    private final ComboBox<Difficulty> difficultyComboBox;
+    private final ComboBox<Opponent> difficultyComboBox;
     private final Spinner<Integer> timeSpinner;
     private final Spinner<Integer> iterationsSpinner;
     private final Spinner<Integer> threadsSpinner;
@@ -54,9 +57,17 @@ public class PlayerBox extends VBox {
 
         this.getChildren().add(typeBox);
 
-        difficultyComboBox = new ComboBox<>(FXCollections.observableArrayList(Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD));
+        //the presets, then every network that ships with the game
+        List<Opponent> opponents = new ArrayList<>(List.of(
+                new Opponent("EASY", Resources.EASY_EVALUATOR_CONFIGURATION),
+                new Opponent("MEDIUM", Resources.MEDIUM_EVALUATOR_CONFIGURATION),
+                new Opponent("HARD", Resources.HARD_EVALUATOR_CONFIGURATION)));
+        for (BundledNetworks.Entry network : BundledNetworks.list()) {
+            opponents.add(new Opponent(network.name(), network.configuration()));
+        }
+        difficultyComboBox = new ComboBox<>(FXCollections.observableArrayList(opponents));
         difficultyComboBox.getSelectionModel().clearAndSelect(0);
-        HBox difficultyBox = new HBox(new Label("Difficulty: "), difficultyComboBox);
+        HBox difficultyBox = new HBox(new Label("Opponent: "), difficultyComboBox);
         difficultyBox.setSpacing(spacing);
         difficultyBox.setAlignment(Pos.CENTER);
         this.getChildren().add(difficultyBox);
@@ -135,21 +146,8 @@ public class PlayerBox extends VBox {
             //then this is a custom game
             return new EvaluatorConfiguration(cSpinner.getValue(), 1000, timeSpinner.getValue(), threadsSpinner.getValue(), (int) Math.round(stupidSlider.getValue()), allowForcePlay.isSelected(), maxMyCPU.isSelected(), Optional.empty(), Optional.empty());//assumes a board size of three for now
         } else {
-            switch (difficultyComboBox.getValue()) {
-                case MEDIUM -> {
-                    return Resources.MEDIUM_EVALUATOR_CONFIGURATION;
-                }
-                case HARD -> {
-                    return Resources.HARD_EVALUATOR_CONFIGURATION;
-                }
-                case EASY -> {
-                    return Resources.EASY_EVALUATOR_CONFIGURATION;
-                }
-                default -> {//easy
-                    //defaults to defaults lol
-                    return Resources.DEFAULT_EVALUATOR_CONFIGURATION;
-                }
-            }
+            Opponent chosen = difficultyComboBox.getValue();
+            return (chosen == null) ? Resources.DEFAULT_EVALUATOR_CONFIGURATION : chosen.configuration();
         }
 
     }
@@ -162,10 +160,14 @@ public class PlayerBox extends VBox {
         return playerTypeComboBox.getValue();
     }
 
-    private enum Difficulty {
-        EASY,
-        MEDIUM,
-        HARD
+    /**
+     * something the player can pick to play against: a difficulty preset or a bundled network.
+     */
+    private record Opponent(String label, EvaluatorConfiguration configuration) {
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
 }

@@ -6,3 +6,6 @@ gradlew text eol=lf
 # Windows-only scripts must keep CRLF.
 gradlew.bat text eol=crlf
 *.bat       text eol=crlf
+
+# Normalise line endings by default; the explicit rules above still win.
+* text=auto

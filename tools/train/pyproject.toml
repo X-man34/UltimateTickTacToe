@@ -1,0 +1,17 @@
+[project]
+name = "uttt-train"
+version = "0.1.0"
+description = "Trains the Ultimate Tic Tac Toe value and policy networks from self-play games"
+requires-python = ">=3.10"
+dependencies = ["numpy", "torch"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
