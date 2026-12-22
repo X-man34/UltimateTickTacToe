@@ -10,12 +10,9 @@ import com.hottes.caleb.ultimateticktacktoe.gameindependant.mcts.BitSetBasedUTTT
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.mcts.NodeData;
 import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTree;
 import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTreeNode;
-import com.hottes.caleb.ultimateticktacktoe.machinelearning.simulation.StateDatum;
 import com.hottes.caleb.ultimateticktacktoe.ui.UltimateTickTacToeGameAction;
 import javafx.application.Platform;
 import javafx.scene.control.*;
-import org.deeplearning4j.nn.multilayer.MultiLayerNetwork;
-import org.nd4j.linalg.api.ndarray.INDArray;
 
 import java.io.*;
 import java.text.DecimalFormat;
@@ -52,8 +49,6 @@ public class LegacyMCTSEvaluator {
     private final boolean useMaxCPU;
     private final int computeTime;
     public double C = 2;
-    private final Optional<MultiLayerNetwork> optionalValueNetwork;
-    private final Optional<MultiLayerNetwork> optionalPolicyNetwork;
 
     public static Random rand = new Random();
     public final GenericTree<NodeData> tree = new GenericTree<>();
@@ -87,10 +82,10 @@ public class LegacyMCTSEvaluator {
         this.initalState = initalState;
         computeTime = configuration.computeTime();
         useMaxCPU = configuration.maxMyCPU();
-        optionalValueNetwork = configuration.valueNetwork();
-        optionalValueNetwork.ifPresent(MultiLayerNetwork::init);
-        optionalPolicyNetwork = configuration.policyNetwork();
-        optionalPolicyNetwork.ifPresent(MultiLayerNetwork::init);
+        //the frozen snapshot only ever played without networks; its DL4J network code was removed together with DL4J
+        if (configuration.valueNetwork().isPresent() || configuration.policyNetwork().isPresent()) {
+            throw new IllegalArgumentException("the legacy evaluator does not run FastNetwork networks");
+        }
         addChildren(tree.getRoot());
 
     }
@@ -267,97 +262,8 @@ public class LegacyMCTSEvaluator {
         }
     }
 
-    /**
-     * if there is a policy network for the config present than that is used to
-     * decide on an action via the given probability distribution.
-     * for details see
-     * {@link LegacyMCTSEvaluator#getChildToExploreFromPolicyNetworkOutput(INDArray, BoardState, int)}
-     * if there is no policy network available or the best child cannot be found,
-     * UCB is used as a default.
-     * 
-     * @param currentNode
-     * @return
-     */
     private GenericTreeNode<NodeData> getBestChild(GenericTreeNode<NodeData> currentNode) {
-        if (optionalPolicyNetwork.isPresent()) {
-            BoardState state = (BoardState) currentNode.getData().getGameState();
-            UltimateTickTacToeGameAction actionToTake = getChildToExploreFromPolicyNetworkOutput(
-                    optionalPolicyNetwork.get()
-                            .output(com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources
-                                    .getPolicyNetworkInputV1((BoardState) currentNode.getData().getGameState())),
-                    state, state.getBoardSize());
-            synchronized (currentNode) {
-                for (GenericTreeNode<NodeData> child : currentNode.getChildren()) {
-                    if (child.getData().getActionTaken().equals(actionToTake)) {
-                        return child;
-                    }
-                }
-            }
-        }
         return getBestChildViaUCB(currentNode);
-
-    }
-
-    /**
-     * This method uses the output from the policy network to determine which legal
-     * action to explore.
-     * it does this by treating the output from the neural network as a probability
-     * mass function and choosing a random move accordingly.
-     * before using the pmf illegal moves are set to 0 and the data is scaled.
-     * 
-     * @return
-     */
-    public UltimateTickTacToeGameAction getChildToExploreFromPolicyNetworkOutput(INDArray output,
-            BoardState currentState, int boardSize) {
-        // make all illegal moves 0
-        for (int majorRow = 0; majorRow < boardSize; majorRow++) {
-            for (int minorRow = 0; minorRow < boardSize; minorRow++) {
-                for (int majorCol = 0; majorCol < boardSize; majorCol++) {
-                    for (int minorCol = 0; minorCol < boardSize; minorCol++) {
-                        UltimateTickTacToeGameAction actionHere = new UltimateTickTacToeGameAction(majorRow, majorCol,
-                                minorRow, minorCol, currentState.isPlayerOneTurn() ? 1 : -1);
-                        if (!currentState.isLegal(actionHere)) {
-                            output.put(0, getIndex(majorRow, majorCol, minorRow, minorCol, boardSize), 0);
-                        }
-
-                    }
-
-                }
-            }
-        }
-        // normalize so its a valid pmf
-        output = output.div(output.sum(1));
-        UltimateTickTacToeGameAction action = getActionFromPMF(output.getRow(0).toDoubleVector(),
-                currentState.isPlayerOneTurn() ? 1 : -1);
-        if (!currentState.isLegal(action)) {
-            System.out.println("Defaulting to first legal action");
-            return (UltimateTickTacToeGameAction) currentState.getActions().getFirst();
-        } else {
-            return action;
-        }
-
-    }
-
-    private UltimateTickTacToeGameAction getActionFromPMF(double[] pmf, double marker) {
-        double[] cumulativeDistribution = new double[pmf.length];
-        cumulativeDistribution[0] = pmf[0];
-        for (int i = 1; i < pmf.length; i++) {
-            cumulativeDistribution[i] = cumulativeDistribution[i - 1] + pmf[i];
-        }
-        double rand = Math.abs(Math.random() - .000001);// if it ever is 1 then it could return illegal values
-        // binary search for value
-        int low = 0;
-        int high = cumulativeDistribution.length - 1;
-
-        while (low <= high) {
-            int mid = (low + high) / 2;
-            if (rand < cumulativeDistribution[mid]) {
-                high = mid - 1;
-            } else {
-                low = mid + 1;
-            }
-        }
-        return com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources.getActionFromFlatIndex(low, marker, 3);
     }
 
     /**
@@ -453,24 +359,7 @@ public class LegacyMCTSEvaluator {
      * @return the evaluation of that state
      */
     private double evaluateEndPoint(GameState currentState) {
-        if (optionalValueNetwork.isPresent()) {
-            // model is initzlized in constructor
-            try {
-                return optionalValueNetwork.get()
-                        .output(com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources
-                                .getValueNetworkInputV1((BoardState) currentState))
-                        .getDouble(0, 0) * (currentState.isPlayerOneTurn() ? 1 : -1);// the AI always sees the board as
-                                                                                     // if its player 1's turn, so
-                                                                                     // invert the score if otherwise.
-            } catch (Exception e) {
-                warnings.add("Failed to use value network to make prediction: " + e);
-                return preformRollout(currentState);
-            }
-
-        } else {
-            return preformRollout(currentState);
-        }
-
+        return preformRollout(currentState);
     }
 
     /**

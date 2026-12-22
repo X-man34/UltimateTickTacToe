@@ -9,12 +9,10 @@ import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTree;
 import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTreeNode;
 import com.hottes.caleb.ultimateticktacktoe.ui.UltimateTickTacToeGameAction;
 import javafx.application.Platform;
-import org.deeplearning4j.nn.multilayer.MultiLayerNetwork;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.nd4j.linalg.api.ndarray.INDArray;
 
 
 import java.io.File;
@@ -218,16 +216,11 @@ public class MCTSEvaluatorTest {
         //if the test fails it is likly becuase of an out of memory issue.
     }
 
-    //with the latest and greatest policy network its literally a 50 50 chance to pass this test lol.
-    @Disabled
+    /**
+     * the search samples a move from the policy network's output, after setting the weight of every illegal move to 0.
+     */
     @Test
     void testPolicyDecisonFunction() {
-        MultiLayerNetwork policyNetwork = null;
-        try {
-            policyNetwork = MultiLayerNetwork.load(new File(Resources.class.getResource("policyNetworkV1_0.zip").getPath()), false);
-        } catch (IOException e) {
-            fail("Unable to load network");
-        }
         BoardState testState = new BoardState(new SubBoardState[][]{
                 {oneWin, empty, empty},
                 {oneWin, empty, empty},
@@ -236,13 +229,23 @@ public class MCTSEvaluatorTest {
         testState.setPlayerOneTurn(true);
         testState.setAllBoardsActivity(false);
         testState.setBoardActive(2, 0);
-        INDArray output = policyNetwork.output(com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources.getPolicyNetworkInputV1(testState));
+        float[] output = new float[81];
+        java.util.Arrays.fill(output, 0.001f);//a little weight everywhere, including on cells nobody can play
+        int illegalCell = com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources.getIndex(0, 1, 1, 1, 3);
+        output[illegalCell] = 50f;//a very attractive cell, but it is not in the active sub board
+        int winningCell = com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources.getIndex(2, 0, 1, 0, 3);
+        output[winningCell] = 1000f;
 
-        MCTSEvaluator evaluator = new MCTSEvaluator(testState, new EvaluatorConfiguration(2, 1000, 30, 1, 0, false, false, Optional.empty(), Optional.of(policyNetwork)));
-
-        UltimateTickTacToeGameAction action = evaluator.getChildToExploreFromPolicyNetworkOutput(output, testState, 3);
+        MCTSEvaluator evaluator = new MCTSEvaluator(testState, new EvaluatorConfiguration(2, 1000, 30, 1, 0, false, false, Optional.empty(), Optional.empty()));
         UltimateTickTacToeGameAction correctAction = new UltimateTickTacToeGameAction(2, 0, 1, 0, 1);
-        assertEquals(correctAction, action, "Network unable to win in won move, consider trying again, its a probability distribution");
+        for (int i = 0; i < 20; i++) {
+            assertEquals(correctAction, evaluator.getChildToExploreFromPolicyNetworkOutput(output.clone(), testState, 3));
+        }
+        output[winningCell] = 0;
+        for (int i = 0; i < 20; i++) {
+            assertTrue(testState.isLegal(evaluator.getChildToExploreFromPolicyNetworkOutput(output.clone(), testState, 3)),
+                    "whatever the network says, the move has to be legal");
+        }
     }
 
 //    @Test

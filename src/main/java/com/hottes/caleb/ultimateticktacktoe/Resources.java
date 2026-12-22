@@ -2,8 +2,6 @@ package com.hottes.caleb.ultimateticktacktoe;
 
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.EvaluatorConfiguration;
 import com.hottes.caleb.ultimateticktacktoe.ui.GameController;
-import org.deeplearning4j.nn.multilayer.MultiLayerNetwork;
-import org.deeplearning4j.util.ModelSerializer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -52,9 +50,6 @@ public class Resources {
      */
     public static final int MULTTHREADED_BATCH_SIZE = 64;
 
-    public static Optional<MultiLayerNetwork> valueNetwork = Optional.empty();//will try to load in static block
-    public static Optional<MultiLayerNetwork> policyNetwork = Optional.empty();
-
     static {
         BufferedImage tempVar;
         BufferedImage tempRedo;
@@ -92,25 +87,6 @@ public class Resources {
         OImage = tempO;
         XSelectedImage = tempXSelected;
         OSelectedImage = tempOSelected;
-
-        //load from a stream, not a File: getResource().getPath() points inside the jar in a packaged build, where File cannot open it
-        try (InputStream networkStream = Resources.class.getResourceAsStream("valueNetworkV1_1.zip")) {
-            valueNetwork = Optional.of(ModelSerializer.restoreMultiLayerNetwork(networkStream, false));
-        } catch (IOException e) {
-            valueNetwork = Optional.empty();
-            System.out.println("Failed to load value network");
-            e.printStackTrace();
-        }
-
-        //load from a stream, not a File: getResource().getPath() points inside the jar in a packaged build, where File cannot open it
-        try (InputStream networkStream = Resources.class.getResourceAsStream("policyNetworkV1_0.zip")) {
-            policyNetwork = Optional.of(ModelSerializer.restoreMultiLayerNetwork(networkStream, false));
-        } catch (IOException e) {
-            policyNetwork = Optional.empty();
-            System.out.println("Failed to load policy network");
-            e.printStackTrace();
-        }
-
 
     }
 

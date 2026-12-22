@@ -2,6 +2,10 @@
 
 Ultimate Tic Tac Toe: a JavaFX desktop game with a multithreaded Monte Carlo Tree Search (MCTS) opponent, optionally guided by Deeplearning4j value/policy networks. Also holds the tooling used to generate training data, train the networks, and benchmark engines.
 
+## Rules
+
+- **When you fix a bug, add a test that fails without the fix and passes with it**, in the same change, so the bug cannot quietly come back. Name the test after the behaviour that was broken and say in a comment what went wrong. If a bug truly cannot be covered by an automated test (for example, it only shows in the JavaFX UI), say so explicitly in your summary instead of skipping it silently.
+
 ## Build / run / test
 
 - Needs **JDK 22+** (`sourceCompatibility = '22'`). Check `java -version`; the WSL default may be older.
@@ -10,17 +14,18 @@ Ultimate Tic Tac Toe: a JavaFX desktop game with a multithreaded Monte Carlo Tre
 - Installer: `build-installer.sh` / `build-installer.bat` (jpackage, cannot cross-compile; see README).
 - Strength check, the real test of an engine change: `./gradlew engineMatch --args="4 1 4 legacy"` (games, seconds/move, threads, `legacy`|`new`). Plays the current engine against `LegacyMCTSEvaluator`, a frozen snapshot of the pre-fix engine in `src/test/.../benchmark/legacy/`. Colours alternate each game.
 - `./gradlew puzzleDebug` prints the search's score for each move in a known position; use it to check score signs.
-- `build.gradle` pins nd4j/javacpp natives to the host platform (`-PjavacppPlatform=...` to override). Don't switch to `nd4j-native-platform`; it pulls ~1.2 GB of binaries.
+- Network workflow: `./gradlew selfPlay --args="data/selfplay/run1 360 1 20"` (outDir, games, seconds/move, parallel games), then train in PyTorch: `cd tools/train && UV_PROJECT_ENVIRONMENT=~/.cache/uttt-venv uv run train.py ../../data/selfplay/run1 ../../data/models/run1` (writes `valueNetwork.uttn`, `policyNetwork.uttn`, `evaluator.zip`; the venv lives outside the repo because the repo is on /mnt/c). Check a result with `engineMatch --args="20 1 4 plain <evaluator.zip>"`. `./gradlew inferenceBenchmark` times inference and search speed.
+- No native ML dependencies: inference is plain Java (`FastNetwork`), training is the Python project in `tools/train/` (needs `uv`; first run downloads PyTorch, CPU build).
 
 ## Layout (`src/main/java/com/hottes/caleb/ultimateticktacktoe/`)
 
 - `BoardState`, `SubBoardState`: game rules and state (the 9x9 board).
 - `gameindependant/`: `GameState`/`GameAction` abstractions, `MCTSEvaluator` (the engine, ~1000 lines), `EvaluatorConfiguration` (record; saves/loads as a zip with JSON plus embedded networks), `mcts/NodeData` (per-node stats, proven win/loss).
 - `generictree/`: tree and node classes backing MCTS.
-- `machinelearning/`: training data creation, value/policy network trainers, benchmarker, simulation helpers. Mostly standalone `main` programs.
+- `machinelearning/`: the network pipeline, see "Neural networks" below.
 - `ui/`: menu, game screen, player configuration (EASY/MEDIUM/HARD/Custom).
 - `Resources.java` (and a second one in `machinelearning/`): constants, images, bundled networks in `src/main/resources/...`.
-- Top-level data: `evaluators/` (prebuilt configs), `data/` (training data, models, game logs; large), `docs/` (generated javadoc), `build/` (gitignored-size build output, several GB).
+- Top-level data: `tools/train/` (PyTorch trainer), `data/` (training data, models, game logs; large), `docs/` (generated javadoc), `build/` (gitignored-size build output, several GB).
 
 ## MCTS engine conventions (read before changing `MCTSEvaluator`)
 
@@ -30,10 +35,21 @@ Ultimate Tic Tac Toe: a JavaFX desktop game with a multithreaded Monte Carlo Tre
 - Rollouts use a take-the-win / block-the-loss heuristic 90% of the time. A policy network adds priors; a value network can replace rollouts.
 - Judge changes with `engineMatch`, not just unit tests.
 
+## Neural networks
+
+- `BoardEncoder` is the only place a position becomes network input (shape `[n, 9, 3, 3, 4]`; channels: mine / theirs / empty / playable sub board). It describes the board from the point of view of the **player to move**, because the search never inverts its tree states. Training data and inference must both go through it; never build network input anywhere else.
+- Value net: one number in [-1, 1] for the player to move, replaces rollouts. Policy net: softmax over the 81 cells, used as search priors. Both are small (`tools/train/uttt_model.py`).
+- `SelfPlayGenerator` writes one `game_<id>.utg` per game (raw little-endian, layout in `TrainingData`; git-ignored under `data/selfplay/`). `TrainingData` (Java) and `tools/train/uttt_data.py` read them; the trainer splits train/validation **by game** and shows each position under a random one of the 8 board symmetries. `tools/train/symmetries.json` is Java's symmetry table (`SymmetryGoldenTest` keeps it in sync).
+- Inference is `FastNetwork` (plain Java, thread-safe, ~25 us per call): networks are `.uttn` files (format in its javadoc), and `EvaluatorConfiguration` zips hold `evaluatorConfig.json` plus `value.uttn`/`policy.uttn`. `FastNetworkGoldenTest` checks that Java reproduces PyTorch outputs (fixtures from `tools/train/make_golden.py`). `forward` returns a reusable buffer: use only the first `outputSize()` entries.
+- `MCTSEvaluator` refuses a network that does not fit the encoding (constructor throws), gives each search thread its own copy of a network, and reports runtime network failures on stderr and in `getNetworkFailures()`.
+- Data in `data/series1*` came from the pre-fix engine and old trainers; treat it as obsolete. The old DL4J-zip evaluators and bundled networks were deleted and no longer load.
+- CPU only; the networks are far too small for a GPU to matter.
+
 ## Gotchas
 
-- Working tree line endings: `git status` shows nearly every tracked file as modified, but the diff is whitespace/CRLF-only (`git diff --ignore-space-at-eol --stat` is empty). Don't commit that noise; fix the autocrlf/`.gitattributes` situation first. `*.sh` and `gradlew` must stay LF, `*.bat` CRLF.
-- `data/` has ~2000 tracked files (logs, training data). Avoid grepping or listing it blindly.
+- Line endings: `.gitattributes` has `* text=auto`; `*.sh` and `gradlew` must stay LF, `*.bat` CRLF. If `git status` ever shows most files modified again, check `git diff --ignore-space-at-eol --stat` before committing.
+- `data/` is mostly untracked and large (old logs, `series1*`, `selfplay/`). Avoid grepping or listing it blindly.
+- Status of the networks (run1: 360 self-play games, 19.8k positions, 1 s/move): the value net has no skill on held-out games (MSE no better than predicting the average, same with the PyTorch trainer). With `FastNetwork` the search speed is no longer the problem (value net: 130k it/s vs 105k plain at 4 threads), but strength is: net-guided search still loses to plain in `engineMatch` (run1 nets, 16 games: both 0-14, value 1-13, policy 1-3 with 12 draws). Next levers: far more data, train the value net on the search's root value instead of only the game result, mask illegal cells in the policy loss.
 - README links `MCTS_ANALYSIS.md`, which does not exist in the repo.
 - Method names carry historical typos (`preformSearch`, `preformIteration`, `UltimateTickTackToe` vs `UltimateTickTacToe`); match the existing spelling when calling them.
 - Branches: `main` is the base; `fix-mcts` is the current work. `implementML` was merged earlier.

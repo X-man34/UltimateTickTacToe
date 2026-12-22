@@ -1,7 +1,6 @@
 package com.hottes.caleb.ultimateticktacktoe.gameindependant;
 
-import com.hottes.caleb.ultimateticktacktoe.machinelearning.ValueNetworkTrainer;
-import org.deeplearning4j.nn.multilayer.MultiLayerNetwork;
+import com.hottes.caleb.ultimateticktacktoe.machinelearning.FastNetwork;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -14,11 +13,9 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int computeTime, int threads, int stupidity,
-                                     boolean allowForcePlay, boolean maxMyCPU, Optional<MultiLayerNetwork> valueNetwork, Optional<MultiLayerNetwork> policyNetwork) {
+                                     boolean allowForcePlay, boolean maxMyCPU, Optional<FastNetwork> valueNetwork, Optional<FastNetwork> policyNetwork) {
 
     private static final String EVALUATOR_CONFIG_NAME = "evaluatorConfig.json";
-    private static final String TEMP_DIR = new File(System.getProperty("java.io.tmpdir"), "ultimateTickTackToe")
-            .getAbsolutePath() + File.separator;
     private static final String VALUE_NETWORK_NAME = "value";
     private static final String POLICY_NETWORK_NAME = "policy";
     @Override
@@ -31,8 +28,8 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
                 ", stupidity=" + stupidity +
                 ", allowForcePlay=" + allowForcePlay +
                 ", maxMyCPU=" + maxMyCPU +
-                ", valueNetwork=" + (valueNetwork.isPresent()?valueNetwork.get().conf().toJson():"not present") +
-                ", policyNetwork=" + (policyNetwork.isPresent()?policyNetwork.get().conf().toJson():"not present") +
+                ", valueNetwork=" + (valueNetwork.isPresent() ? "present" : "not present") +
+                ", policyNetwork=" + (policyNetwork.isPresent() ? "present" : "not present") +
                 '}';
     }
 
@@ -42,8 +39,12 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
      * @param filepath the file of where the evaluator should be saved
      */
     public void saveEvaluator(String filepath) {
-
+        //every call works in a directory of its own: a shared one is cleared by whichever call finishes first, which
+        //breaks any other save or load that is running at the same time.
+        File tempDirectory = null;
         try {
+            tempDirectory = java.nio.file.Files.createTempDirectory("ultimateTickTackToe").toFile();
+            final String TEMP_DIR = tempDirectory.getAbsolutePath() + File.separator;
             JSONObject output = new JSONObject();
             output.put("UCB_C", cValue);
             output.put("MaxRolloutDepth", maxRolloutDepth);
@@ -54,16 +55,19 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
             output.put("MaxTheCPU", maxMyCPU);
             JSONArray neuralNets = new JSONArray();
             ArrayList<File> filesToZip = new ArrayList<>();
-            new File(TEMP_DIR).mkdirs();
             if (valueNetwork.isPresent()) {
-                File valueNetworkFile = new File(TEMP_DIR + VALUE_NETWORK_NAME + ".zip");
-                valueNetwork.get().save(valueNetworkFile);
+                File valueNetworkFile = new File(TEMP_DIR + VALUE_NETWORK_NAME + ".uttn");
+                try (OutputStream out = new FileOutputStream(valueNetworkFile)) {
+                    valueNetwork.get().write(out);
+                }
                 filesToZip.add(valueNetworkFile);
                 neuralNets.put(VALUE_NETWORK_NAME);
             }
             if (policyNetwork.isPresent()) {
-                File policyNetworkFile = new File(TEMP_DIR + POLICY_NETWORK_NAME + ".zip");
-                policyNetwork.get().save(policyNetworkFile);
+                File policyNetworkFile = new File(TEMP_DIR + POLICY_NETWORK_NAME + ".uttn");
+                try (OutputStream out = new FileOutputStream(policyNetworkFile)) {
+                    policyNetwork.get().write(out);
+                }
                 filesToZip.add(policyNetworkFile);
                 neuralNets.put(POLICY_NETWORK_NAME);
             }
@@ -93,10 +97,11 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
             }
 
             zipOut.close();
-            deleteTempDir();
 
         } catch (IOException e) {
-            e.printStackTrace();
+            throw new java.io.UncheckedIOException("Could not save the evaluator to " + filepath, e);
+        } finally {
+            deleteTempDir(tempDirectory);
         }
 
 
@@ -106,8 +111,10 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
      * removes the scratch directory this class unpacks into. A directory has to be empty before it can be deleted,
      * which the old single delete call quietly ignored, leaving the files behind for the next load to pick up.
      */
-    private static void deleteTempDir() {
-        File tempDir = new File(TEMP_DIR);
+    private static void deleteTempDir(File tempDir) {
+        if (tempDir == null) {
+            return;
+        }
         File[] leftOvers = tempDir.listFiles();
         if (leftOvers != null) {
             for (File leftOver : leftOvers) {
@@ -117,14 +124,36 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
         tempDir.delete();
     }
 
-    public static EvaluatorConfiguration getInstance(File saveZipFile) throws IOException {
+    private static FastNetwork readNetwork(String path) throws IOException {
+        File file = new File(path);
+        if (!file.isFile()) {
+            throw new IOException("This evaluator file has no " + file.getName() + ". Evaluators saved with the old DL4J "
+                    + "networks (network zips inside) are obsolete and cannot be loaded, retrain with tools/train.");
+        }
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            return FastNetwork.read(in);
+        }
+    }
 
+    public static EvaluatorConfiguration getInstance(File saveZipFile) throws IOException {
+        File tempDirectory = java.nio.file.Files.createTempDirectory("ultimateTickTackToe").toFile();
+        try {
+            return getInstance(saveZipFile, tempDirectory);
+        } finally {
+            deleteTempDir(tempDirectory);
+        }
+    }
+
+    private static EvaluatorConfiguration getInstance(File saveZipFile, File tempDirectory) throws IOException {
+        final String TEMP_DIR = tempDirectory.getAbsolutePath() + File.separator;
         //unzip the file
         ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(saveZipFile));
         ZipEntry zipEntry;
-        new File(TEMP_DIR).mkdirs();
         while ((zipEntry = zipInputStream.getNextEntry()) != null) {
             File newFile = new File(TEMP_DIR, zipEntry.getName());
+            if (!newFile.getCanonicalPath().startsWith(tempDirectory.getCanonicalPath() + File.separator)) {
+                throw new IOException("Refusing to unpack " + zipEntry.getName() + " outside of the scratch directory");
+            }
 
             // Create directories for subdirectories in zip
             if (zipEntry.isDirectory()) {
@@ -151,8 +180,8 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
         JSONObject jsonObject = new JSONObject(new String(jsonIN.readAllBytes()));
         jsonIN.close();
         JSONArray neuralNets = jsonObject.optJSONArray("NeuralNets", new JSONArray());
-        Optional<MultiLayerNetwork> valueNetwork = Optional.empty();
-        Optional<MultiLayerNetwork> policyNetwork = Optional.empty();
+        Optional<FastNetwork> valueNetwork = Optional.empty();
+        Optional<FastNetwork> policyNetwork = Optional.empty();
         //try and load any neural networks that were specified
         for (int i = 0; i < neuralNets.length(); i++) {
             String networkName = neuralNets.getString(i);
@@ -161,13 +190,13 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
             //it also loaded that same value network as the policy network.
             switch (networkName) {
                 case VALUE_NETWORK_NAME ->
-                        valueNetwork = Optional.of(MultiLayerNetwork.load(new File(TEMP_DIR + networkName + ".zip"), false));
+                        valueNetwork = Optional.of(readNetwork(TEMP_DIR + networkName + ".uttn"));
                 case POLICY_NETWORK_NAME ->
-                        policyNetwork = Optional.of(MultiLayerNetwork.load(new File(TEMP_DIR + networkName + ".zip"), false));
+                        policyNetwork = Optional.of(readNetwork(TEMP_DIR + networkName + ".uttn"));
                 default -> System.out.println("Ignoring unknown neural network in evaluator config: " + networkName);
             }
         }
-        deleteTempDir();
+        zipInputStream.close();
 
         return new EvaluatorConfiguration(jsonObject.optDouble("UCB_C", 2),
                 jsonObject.optInt("MaxRolloutDepth", 1000),

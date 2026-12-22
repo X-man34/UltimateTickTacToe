@@ -1,6 +1,8 @@
 package com.hottes.caleb.ultimateticktacktoe.gameindependant;
 
 import com.hottes.caleb.ultimateticktacktoe.BoardState;
+import com.hottes.caleb.ultimateticktacktoe.machinelearning.BoardEncoder;
+import com.hottes.caleb.ultimateticktacktoe.machinelearning.FastNetwork;
 import com.hottes.caleb.ultimateticktacktoe.Resources;
 import com.hottes.caleb.ultimateticktacktoe.SubBoardState;
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.mcts.BitSetBasedUTTTNodeData;
@@ -10,12 +12,11 @@ import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTreeNode;
 import com.hottes.caleb.ultimateticktacktoe.ui.UltimateTickTacToeGameAction;
 import javafx.application.Platform;
 import javafx.scene.control.*;
-import org.deeplearning4j.nn.multilayer.MultiLayerNetwork;
-import org.nd4j.linalg.api.ndarray.INDArray;
 
 import java.io.*;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
@@ -66,8 +67,6 @@ public class MCTSEvaluator {
     private final boolean useMaxCPU;
     private final int computeTime;
     public double C = 2;
-    private final Optional<MultiLayerNetwork> optionalValueNetwork;
-    private final Optional<MultiLayerNetwork> optionalPolicyNetwork;
 
     public static Random rand = new Random();
     public final GenericTree<NodeData> tree = new GenericTree<>();
@@ -84,7 +83,24 @@ public class MCTSEvaluator {
     private long traversalTimeSum = 0;
     private int traversalCount;
 
-    private final ArrayList<String> warnings = new ArrayList<>();
+    private final List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+    /**
+     * problems with the neural networks. Unlike {@link #warnings} these are not cleared when a search starts.
+     */
+    private final List<String> networkFailures = Collections.synchronizedList(new ArrayList<>());
+    private volatile boolean valueNetworkFailed = false;
+    private volatile boolean policyNetworkFailed = false;
+    /**
+     * The networks as the search runs them: plain Java, immutable and safe to share between all the search threads
+     * (see {@link FastNetwork}), null when there is no such network. A general purpose library needed about 280
+     * microseconds per position, which was most of the cost of a search iteration.
+     */
+    private final FastNetwork fastValueNetwork;
+    private final FastNetwork fastPolicyNetwork;
+    /**
+     * where a search thread encodes the position it is about to evaluate, so that nothing is allocated per evaluation.
+     */
+    private static final ThreadLocal<float[]> ENCODE_BUFFER = ThreadLocal.withInitial(() -> new float[BoardEncoder.INPUT_SIZE]);
 
     public MCTSEvaluator(GameState initalState) {
         this(initalState, Resources.DEFAULT_EVALUATOR_CONFIGURATION);
@@ -101,12 +117,47 @@ public class MCTSEvaluator {
         this.initalState = initalState;
         computeTime = configuration.computeTime();
         useMaxCPU = configuration.maxMyCPU();
-        optionalValueNetwork = configuration.valueNetwork();
-        optionalValueNetwork.ifPresent(MultiLayerNetwork::init);
-        optionalPolicyNetwork = configuration.policyNetwork();
-        optionalPolicyNetwork.ifPresent(MultiLayerNetwork::init);
+        //fail now, loudly, if a network does not fit the input the search feeds it, instead of discovering it on
+        //every node of every search and quietly playing without it.
+        fastValueNetwork = configuration.valueNetwork().map(network -> checkNetwork(network, "value", 1)).orElse(null);
+        fastPolicyNetwork = configuration.policyNetwork().map(network -> checkNetwork(network, "policy", BoardEncoder.CELLS)).orElse(null);
         addChildren(tree.getRoot());
 
+    }
+
+    /**
+     * checks that a network returns the number of values the search needs.
+     *
+     * @throws IllegalArgumentException if it does not
+     */
+    private static FastNetwork checkNetwork(FastNetwork network, String name, int expectedOutputs) {
+        if (network.outputSize() != expectedOutputs) {
+            throw new IllegalArgumentException("The " + name + " network returns " + network.outputSize() + " values but "
+                    + expectedOutputs + " are needed");
+        }
+        return network;
+    }
+
+    /**
+     * a problem with a network while searching. It is printed to the error stream, kept for
+     * {@link #getNetworkFailures()}, and the network is switched off for the rest of this evaluator so that the same
+     * failure is not repeated at every node. The search carries on without it.
+     */
+    private void reportNetworkFailure(String what, Exception e) {
+        String message = "Failed to use " + what + " network, searching without it: " + e;
+        if (networkFailures.size() < 20) {
+            networkFailures.add(message);
+        }
+        System.err.println(message);
+    }
+
+    /**
+     * @return the problems the neural networks caused during searches with this evaluator, empty if they worked.
+     */
+    public List<String> getNetworkFailures() {
+        synchronized (networkFailures) {
+            return new ArrayList<>(networkFailures);
+        }
     }
 
     /**
@@ -477,29 +528,34 @@ public class MCTSEvaluator {
      *
      * @return the action the policy network sampled
      */
-    public UltimateTickTacToeGameAction getChildToExploreFromPolicyNetworkOutput(INDArray output,
+    public UltimateTickTacToeGameAction getChildToExploreFromPolicyNetworkOutput(float[] output,
             BoardState currentState, int boardSize) {
         // make all illegal moves 0
+        double[] pmf = new double[boardSize * boardSize * boardSize * boardSize];
+        double sum = 0;
         for (int majorRow = 0; majorRow < boardSize; majorRow++) {
             for (int minorRow = 0; minorRow < boardSize; minorRow++) {
                 for (int majorCol = 0; majorCol < boardSize; majorCol++) {
                     for (int minorCol = 0; minorCol < boardSize; minorCol++) {
                         UltimateTickTacToeGameAction actionHere = new UltimateTickTacToeGameAction(majorRow, majorCol,
                                 minorRow, minorCol, currentState.isPlayerOneTurn() ? 1 : -1);
-                        if (!currentState.isLegal(actionHere)) {
-                            output.put(0, getIndex(majorRow, majorCol, minorRow, minorCol, boardSize), 0);
+                        if (currentState.isLegal(actionHere)) {
+                            int index = getIndex(majorRow, majorCol, minorRow, minorCol, boardSize);
+                            pmf[index] = output[index];
+                            sum += pmf[index];
                         }
-
                     }
-
                 }
             }
         }
         // normalize so its a valid pmf
-        output = output.div(output.sum(1));
-        UltimateTickTacToeGameAction action = getActionFromPMF(output.getRow(0).toDoubleVector(),
-                currentState.isPlayerOneTurn() ? 1 : -1);
-        if (!currentState.isLegal(action)) {
+        if (sum > 0) {
+            for (int i = 0; i < pmf.length; i++) {
+                pmf[i] /= sum;
+            }
+        }
+        UltimateTickTacToeGameAction action = sum > 0 ? getActionFromPMF(pmf, currentState.isPlayerOneTurn() ? 1 : -1) : null;
+        if (action == null || !currentState.isLegal(action)) {
             System.out.println("Defaulting to first legal action");
             return (UltimateTickTacToeGameAction) currentState.getActions().getFirst();
         } else {
@@ -652,7 +708,7 @@ public class MCTSEvaluator {
             }
             newChildren.add(new GenericTreeNode<>(childData));
         }
-        if (optionalPolicyNetwork.isPresent() && (parentState instanceof BoardState)) {
+        if ((fastPolicyNetwork != null) && (parentState instanceof BoardState)) {
             applyPolicyPriors(newChildren, (BoardState) parentState);
         }
         parent.setChildren(newChildren);
@@ -668,10 +724,13 @@ public class MCTSEvaluator {
      * @param state    the state that was expanded
      */
     private void applyPolicyPriors(List<GenericTreeNode<NodeData>> children, BoardState state) {
+        if (policyNetworkFailed) {
+            return;
+        }
         try {
-            double[] output = optionalPolicyNetwork.get()
-                    .output(com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources.getPolicyNetworkInputV1(state))
-                    .getRow(0).toDoubleVector();
+            float[] buffer = ENCODE_BUFFER.get();
+            BoardEncoder.encodeInto(state, buffer);
+            float[] output = fastPolicyNetwork.forward(buffer);//belongs to this thread until its next evaluation
             int boardSize = state.getBoardSize();
             double sum = 0;
             double[] priors = new double[children.size()];
@@ -686,7 +745,8 @@ public class MCTSEvaluator {
                 children.get(i).getData().setPrior((sum > 0) ? (priors[i] / sum) : (1.0 / children.size()));
             }
         } catch (Exception e) {
-            warnings.add("Failed to use policy network to prioritize moves: " + e);
+            policyNetworkFailed = true;
+            reportNetworkFailure("policy", e);
         }
     }
 
@@ -701,18 +761,18 @@ public class MCTSEvaluator {
      * @return the evaluation of that state from the point of view of the player to move in it
      */
     private double evaluateEndPoint(GameState currentState) {
-        if (optionalValueNetwork.isPresent()) {
-            // model is initzlized in constructor
+        if ((fastValueNetwork != null) && !valueNetworkFailed && (currentState instanceof BoardState)) {
             try {
-                //the network always sees the board as if it were player one's turn, so its answer already is from the
-                //point of view of the player to move, which is exactly what the tree wants.
-                double prediction = optionalValueNetwork.get()
-                        .output(com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources
-                                .getValueNetworkInputV1((BoardState) currentState))
-                        .getDouble(0, 0);
+                //BoardEncoder describes the position from the point of view of the player to move, whichever colour
+                //that is (the tree does not invert its states), and the network was trained to answer from that same
+                //point of view, so its answer is exactly what the tree wants.
+                float[] buffer = ENCODE_BUFFER.get();
+                BoardEncoder.encodeInto((BoardState) currentState, buffer);
+                double prediction = fastValueNetwork.forward(buffer)[0];
                 return Math.max(-1, Math.min(1, prediction));
             } catch (Exception e) {
-                warnings.add("Failed to use value network to make prediction: " + e);
+                valueNetworkFailed = true;
+                reportNetworkFailure("value", e);
                 return preformRollout(currentState);
             }
 
