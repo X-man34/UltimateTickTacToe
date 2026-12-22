@@ -135,6 +135,19 @@ public record EvaluatorConfiguration(double cValue, long maxRolloutDepth, int co
         }
     }
 
+    /**
+     * loads an evaluator from a stream, for evaluators that live inside the application's resources and so are not files.
+     */
+    public static EvaluatorConfiguration getInstance(InputStream saveZip) throws IOException {
+        File copy = java.nio.file.Files.createTempFile("ultimateTickTackToe", ".zip").toFile();
+        try {
+            java.nio.file.Files.copy(saveZip, copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return getInstance(copy);
+        } finally {
+            copy.delete();
+        }
+    }
+
     public static EvaluatorConfiguration getInstance(File saveZipFile) throws IOException {
         File tempDirectory = java.nio.file.Files.createTempDirectory("ultimateTickTackToe").toFile();
         try {

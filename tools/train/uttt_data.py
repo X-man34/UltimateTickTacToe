@@ -16,32 +16,36 @@ def symmetries():
 
 
 def read_game(path):
+    """returns inputs [n,324], policies [n,81], game results [n], search values [n] (the results again for version 1 files)"""
     raw = Path(path).read_bytes()
     if len(raw) < 12:
         raise ValueError(f"{path} is not a game file")
     magic, version, n = struct.unpack_from("<iii", raw)
-    if magic != MAGIC or version != 1:
-        raise ValueError(f"{path} is not a version 1 game file")
-    if n < 1 or len(raw) != 12 + 4 * n * (INPUT_SIZE + CELLS + 1):
+    if magic != MAGIC or version not in (1, 2):
+        raise ValueError(f"{path} is not a version 1 or 2 game file")
+    extra = 1 if version == 1 else 2
+    if n < 1 or len(raw) != 12 + 4 * n * (INPUT_SIZE + CELLS + extra):
         raise ValueError(f"{path} has the wrong size for {n} positions")
     data = np.frombuffer(raw, dtype="<f4", offset=12)
     x = data[: n * INPUT_SIZE].reshape(n, INPUT_SIZE)
     p = data[n * INPUT_SIZE : n * (INPUT_SIZE + CELLS)].reshape(n, CELLS)
-    v = data[n * (INPUT_SIZE + CELLS) :]
-    return x, p, v
+    rest = data[n * (INPUT_SIZE + CELLS) :]
+    v = rest[:n]
+    q = rest[n : 2 * n] if version == 2 else v
+    return x, p, v, q
 
 
 def load_dir(directory):
-    """returns inputs [N,324], policies [N,81], values [N], game ids [N]"""
+    """returns inputs [N,324], policies [N,81], results [N], search values [N], game ids [N]"""
     files = sorted(Path(directory).glob("game_*.utg"))
     if not files:
         raise FileNotFoundError(f"no game_*.utg files in {directory}")
-    xs, ps, vs, ids = [], [], [], []
+    xs, ps, vs, qs, ids = [], [], [], [], []
     for f in files:
-        x, p, v = read_game(f)
-        xs.append(x), ps.append(p), vs.append(v)
+        x, p, v, q = read_game(f)
+        xs.append(x), ps.append(p), vs.append(v), qs.append(q)
         ids.append(np.full(len(v), int(f.stem.split("_")[1]), dtype=np.int64))
-    return np.concatenate(xs), np.concatenate(ps), np.concatenate(vs), np.concatenate(ids)
+    return np.concatenate(xs), np.concatenate(ps), np.concatenate(vs), np.concatenate(qs), np.concatenate(ids)
 
 
 def split_by_game(ids, fraction, seed):

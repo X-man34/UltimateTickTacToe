@@ -28,10 +28,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>
  * Every position of a game becomes an {@link Example}: the encoded position, the way the search spread its visits over
  * the moves (the policy target, a better move distribution than any single move) and how the game ended for the player
- * who was to move (the value target). To keep the games varied the first few moves are sampled from the search's visit
+ * who was to move and what the search itself made of the position (the value targets). To keep the games varied the first few moves are sampled from the search's visit
  * distribution instead of always playing the most visited move.
  * <p>
- * Usage: {@code SelfPlayGenerator <outDir> <games> <secondsPerMove> [parallelGames] [sampledPlies] [firstGameId]}.
+ * Usage: {@code SelfPlayGenerator <outDir> <games> <secondsPerMove, may be fractional> [parallelGames] [sampledPlies] [firstGameId] [maxMinutes]}.
+ * After {@code maxMinutes} no new game is started and the ones in progress are finished.
  * Every game is searched on a single thread, so {@code parallelGames} is what uses up the cores.
  */
 public final class SelfPlayGenerator {
@@ -47,8 +48,9 @@ public final class SelfPlayGenerator {
      *
      * @param policy a distribution over the cells, zero for moves that are not legal
      * @param best   the move to play when not sampling
+     * @param value  what the search makes of the position for the player to move, -1 to 1
      */
-    public record SearchResult(float[] policy, UltimateTickTacToeGameAction best) {
+    public record SearchResult(float[] policy, UltimateTickTacToeGameAction best, double value) {
     }
 
     /**
@@ -75,8 +77,16 @@ public final class SelfPlayGenerator {
      * the real thing: a Monte Carlo tree search whose visit counts become the policy.
      */
     public static MoveSearch mctsSearch(EvaluatorConfiguration configuration) {
+        return mctsSearch(configuration, configuration.computeTime() * 1000L);
+    }
+
+    /**
+     * as {@link #mctsSearch(EvaluatorConfiguration)} with a search time given in milliseconds.
+     */
+    public static MoveSearch mctsSearch(EvaluatorConfiguration configuration, long millis) {
         return state -> {
             MCTSEvaluator evaluator = new MCTSEvaluator(state, configuration);
+            evaluator.computeTimeMillis = millis;
             evaluator.log = false;
             evaluator.dispalyDialogAfterSearch = false;
             evaluator.logger = QUIET;
@@ -99,7 +109,21 @@ public final class SelfPlayGenerator {
                 int cell = cellOf((UltimateTickTacToeGameAction) child.getData().getActionTaken());
                 policy[cell] = (float) ((total > 0) ? policy[cell] / total : 1.0 / children.size());
             }
-            return new SearchResult(policy, best);
+            NodeData root = evaluator.tree.getRoot().getData();
+            double value;
+            if (root.isProven()) {
+                value = root.getProvenScore();
+            } else {
+                //every child's score is from the point of view of the player to move in the child, the opposite one
+                double score = 0;
+                int visits = 0;
+                for (GenericTreeNode<NodeData> child : children) {
+                    score += child.getData().getTotalScore();
+                    visits += child.getData().getNumVisits();
+                }
+                value = (visits > 0) ? -score / visits : 0;
+            }
+            return new SearchResult(policy, best, Math.max(-1, Math.min(1, value)));
         };
     }
 
@@ -114,7 +138,7 @@ public final class SelfPlayGenerator {
                 policy[cellOf((UltimateTickTacToeGameAction) action)] = 1f / actions.size();
             }
             UltimateTickTacToeGameAction pick = (UltimateTickTacToeGameAction) actions.get(random.nextInt(actions.size()));
-            return new SearchResult(policy, pick);
+            return new SearchResult(policy, pick, 0);
         };
     }
 
@@ -135,6 +159,7 @@ public final class SelfPlayGenerator {
         List<float[]> inputs = new ArrayList<>();
         List<float[]> policies = new ArrayList<>();
         List<Double> movers = new ArrayList<>();
+        List<Double> searchValues = new ArrayList<>();
         double result;
         for (int ply = 0; ; ply++) {
             boolean playerOne = state.isPlayerOneTurn();
@@ -147,6 +172,7 @@ public final class SelfPlayGenerator {
             inputs.add(BoardEncoder.encode(state));
             policies.add(found.policy());
             movers.add(marker);
+            searchValues.add(found.value());
 
             UltimateTickTacToeGameAction action;
             if (ply < sampledPlies) {
@@ -168,7 +194,7 @@ public final class SelfPlayGenerator {
         }
         List<Example> examples = new ArrayList<>(inputs.size());
         for (int i = 0; i < inputs.size(); i++) {
-            examples.add(new Example(inputs.get(i), policies.get(i), (float) (result * movers.get(i))));
+            examples.add(new Example(inputs.get(i), policies.get(i), (float) (result * movers.get(i)), searchValues.get(i).floatValue()));
         }
         return new Game(examples, result);
     }
@@ -198,19 +224,21 @@ public final class SelfPlayGenerator {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            CONSOLE.println("usage: SelfPlayGenerator <outDir> <games> <secondsPerMove> [parallelGames=4] [sampledPlies=6] [firstGameId=1]");
+            CONSOLE.println("usage: SelfPlayGenerator <outDir> <games> <secondsPerMove, may be fractional> [parallelGames=4] [sampledPlies=6] [firstGameId=1] [maxMinutes]");
             return;
         }
         File outDir = new File(args[0]);
         int games = Integer.parseInt(args[1]);
-        int seconds = Integer.parseInt(args[2]);
+        double seconds = Double.parseDouble(args[2]);
         int parallel = (args.length > 3) ? Integer.parseInt(args[3]) : 4;
         int sampledPlies = (args.length > 4) ? Integer.parseInt(args[4]) : 6;
         int firstId = (args.length > 5) ? Integer.parseInt(args[5]) : 1;
+        double maxMinutes = (args.length > 6) ? Double.parseDouble(args[6]) : Double.POSITIVE_INFINITY;
+        long stopStarting = Double.isInfinite(maxMinutes) ? Long.MAX_VALUE : System.currentTimeMillis() + Math.round(maxMinutes * 60_000);
 
-        EvaluatorConfiguration configuration = new EvaluatorConfiguration(Resources.DEFAULT_UCB_C, 1000, seconds, 1, 0,
+        EvaluatorConfiguration configuration = new EvaluatorConfiguration(Resources.DEFAULT_UCB_C, 1000, Math.max(1, (int) seconds), 1, 0,
                 false, false, Optional.empty(), Optional.empty());
-        MoveSearch search = mctsSearch(configuration);
+        MoveSearch search = mctsSearch(configuration, Math.round(seconds * 1000));
         AtomicInteger finished = new AtomicInteger();
         AtomicInteger positions = new AtomicInteger();
         long start = System.currentTimeMillis();
@@ -218,6 +246,9 @@ public final class SelfPlayGenerator {
         for (int g = 0; g < games; g++) {
             int gameId = firstId + g;
             executor.submit(() -> {
+                if (System.currentTimeMillis() > stopStarting) {
+                    return;//out of time: games that have not started are skipped, the ones running finish
+                }
                 try {
                     Game game = playGame(search, sampledPlies, new Random(gameId * 7919L + System.nanoTime()));
                     TrainingData.saveGame(outDir, gameId, game.examples());

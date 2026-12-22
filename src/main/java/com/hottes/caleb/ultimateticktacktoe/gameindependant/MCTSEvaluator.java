@@ -7,6 +7,7 @@ import com.hottes.caleb.ultimateticktacktoe.Resources;
 import com.hottes.caleb.ultimateticktacktoe.SubBoardState;
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.mcts.BitSetBasedUTTTNodeData;
 import com.hottes.caleb.ultimateticktacktoe.gameindependant.mcts.NodeData;
+import com.hottes.caleb.ultimateticktacktoe.gameindependant.mcts.Stupidity;
 import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTree;
 import com.hottes.caleb.ultimateticktacktoe.generictree.GenericTreeNode;
 import com.hottes.caleb.ultimateticktacktoe.ui.UltimateTickTacToeGameAction;
@@ -66,6 +67,11 @@ public class MCTSEvaluator {
     public final boolean allowForcePlay;
     private final boolean useMaxCPU;
     private final int computeTime;
+    /**
+     * how long a search runs, in milliseconds. Starts as the configuration's whole seconds; can be set to something finer
+     * (self-play wants short searches) before searching.
+     */
+    public volatile long computeTimeMillis;
     public double C = 2;
 
     public static Random rand = new Random();
@@ -116,12 +122,17 @@ public class MCTSEvaluator {
         this.maxRolloutDepth = configuration.maxRolloutDepth();
         this.initalState = initalState;
         computeTime = configuration.computeTime();
+        computeTimeMillis = computeTime * 1000L;
         useMaxCPU = configuration.maxMyCPU();
         //fail now, loudly, if a network does not fit the input the search feeds it, instead of discovering it on
         //every node of every search and quietly playing without it.
         fastValueNetwork = configuration.valueNetwork().map(network -> checkNetwork(network, "value", 1)).orElse(null);
         fastPolicyNetwork = configuration.policyNetwork().map(network -> checkNetwork(network, "policy", BoardEncoder.CELLS)).orElse(null);
         addChildren(tree.getRoot());
+        //a move that wins on the spot (or a position where every move is already settled) is known before any search: the
+        //children are created settled, and nothing would ever tell the root about it otherwise, so the search used to
+        //keep visiting the settled child for the whole time budget.
+        updateProofFromChildren(tree.getRoot());
 
     }
 
@@ -176,7 +187,7 @@ public class MCTSEvaluator {
         resetSearchStatistics();
         searching = true;
 
-        long deadline = System.currentTimeMillis() + (computeTime * 1000L);
+        long deadline = System.currentTimeMillis() + computeTimeMillis;
         //one worker per thread, each running iterations back to back until the deadline. There is no point in
         //handing out work in batches through an executor: every iteration is an independent unit of work on a shared
         //tree, so a queue of tasks only adds book keeping (and the old 100 000 iteration batches meant a task
@@ -229,6 +240,10 @@ public class MCTSEvaluator {
             if (Thread.currentThread().isInterrupted()) {
                 return;
             }
+            if (rootIsSettled()) {
+                searching = false;//every thread notices on its next look at the flag
+                return;
+            }
             //check the clock every so often instead of every iteration, an iteration is short and
             //currentTimeMillis is not free.
             for (int i = 0; (i < Resources.MULTTHREADED_BATCH_SIZE) && searching; i++) {
@@ -241,6 +256,15 @@ public class MCTSEvaluator {
         }
     }
 
+    /**
+     * true once the search has proven the outcome of the position it was asked about (a forced win, or a loss or draw
+     * whatever is played). More iterations could only add visits to nodes whose value is already known, which is what the
+     * end of a game used to spend the whole time budget on, so the search stops here.
+     */
+    private boolean rootIsSettled() {
+        return tree.getRoot().getData().isProven();
+    }
+
     private GameAction singleThreadedSearch() {
         warnings.clear();
         resetSearchStatistics();
@@ -250,7 +274,9 @@ public class MCTSEvaluator {
         while (searching) {
             preformIteration(tree.getRoot());
             iterations += 1;
-            if ((System.currentTimeMillis() - startTime) >= (computeTime * 1000L)) {// convert from s to ms
+            if (rootIsSettled()) {
+                searching = false;
+            } else if ((System.currentTimeMillis() - startTime) >= computeTimeMillis) {// convert from s to ms
                 searching = false;
             } else if (iterations >= Resources.EVALUATION_ITERATION_HARD_LIMIT) {
                 searching = false;
@@ -978,8 +1004,8 @@ public class MCTSEvaluator {
      * Looks through the root's children and returns the action taken to reach the
      * most visited child, which is the move the search is most confident in.
      * <p>
-     * The stupidity setting makes the bot pick a random legal move instead every so often, which is what the easier
-     * difficulty presets use to give a human a chance.
+     * The stupidity setting makes the bot play a plausible but not best move now and then, see {@link Stupidity}. That is
+     * what the easier difficulty presets use to give a human a chance.
      *
      * @return the current estimation for the best move to take.
      */
@@ -988,8 +1014,20 @@ public class MCTSEvaluator {
         if (children.isEmpty()) {
             return null;
         }
-        if ((STUPIDITY > 0) && (rand.nextInt(100) < STUPIDITY)) {
-            return children.get(rand.nextInt(children.size())).getData().getActionTaken();
+        if (STUPIDITY > 0) {
+            List<Stupidity.MoveStat> stats = new ArrayList<>(children.size());
+            for (GenericTreeNode<NodeData> child : children) {
+                NodeData data = child.getData();
+                int visits = data.getNumVisits();
+                //a child's score is from the opponent's point of view, so what the move is worth to us is the opposite
+                double value = data.isProven() ? -data.getProvenScore() : ((visits > 0) ? -data.getTotalScore() / visits : -1);
+                stats.add(new Stupidity.MoveStat(data.getActionTaken(), visits, value,
+                        data.isProven() && (data.getProvenScore() == -1), data.isProven() && (data.getProvenScore() == 1)));
+            }
+            GameAction weakMove = Stupidity.choose(stats, STUPIDITY, rand);
+            if (weakMove != null) {
+                return weakMove;
+            }
         }
         //if the search proved a win somewhere, play it, no matter how the visit counts came out.
         for (GenericTreeNode<NodeData> child : children) {
@@ -997,10 +1035,25 @@ public class MCTSEvaluator {
                 return child.getData().getActionTaken();
             }
         }
+        //when the whole position is settled the search stops early, so visit counts say little: pick by proven value first
+        //(a drawn move is better than a lost one), and by visits only among moves that are equally good.
+        boolean rootSettled = tree.getRoot().getData().isProven();
+        double bestProven = Double.NEGATIVE_INFINITY;
+        if (rootSettled) {
+            for (GenericTreeNode<NodeData> child : children) {
+                if (child.getData().isProven()) {
+                    bestProven = Math.max(bestProven, -child.getData().getProvenScore());
+                }
+            }
+        }
         double bestVisits = Double.NEGATIVE_INFINITY;
         double bestScore = Double.NEGATIVE_INFINITY;
         GameAction bestAction = null;
         for (GenericTreeNode<NodeData> child : children) {
+            if (rootSettled && (bestProven > Double.NEGATIVE_INFINITY)
+                    && !(child.getData().isProven() && (-child.getData().getProvenScore() == bestProven))) {
+                continue;//a move that is known to be worse than the best one the search found
+            }
             int visits = child.getData().getNumVisits();
             //a child's score is from the opponent's point of view, so the one we like best is the one they like least.
             double score = (visits > 0) ? (-child.getData().getTotalScore() / visits) : Double.NEGATIVE_INFINITY;

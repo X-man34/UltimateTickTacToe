@@ -21,7 +21,8 @@ import java.util.Optional;
  * Usage: {@code EngineMatch [games] [secondsPerMove] [threads] [opponent] [evaluatorZip] [networks]} where opponent is
  * {@code legacy} (default), {@code plain} (the current engine without networks) or {@code new} for a self play sanity
  * check. With an evaluator zip (written by tools/train/train.py) the engine under test searches with the networks in it;
- * {@code networks} picks {@code both} (default), {@code value} or {@code policy} of them.
+ * {@code networks} picks {@code both} (default), {@code value} or {@code policy} of them, or a comma separated list
+ * such as {@code both,value,policy}, in which case every variant plays its own match at the same time.
  */
 public final class EngineMatch {
 
@@ -34,7 +35,7 @@ public final class EngineMatch {
     private EngineMatch() {
     }
 
-    public static void main(String[] args) throws java.io.IOException {
+    public static void main(String[] args) throws Exception {
         int games = (args.length > 0) ? Integer.parseInt(args[0]) : 4;
         int secondsPerMove = (args.length > 1) ? Integer.parseInt(args[1]) : 1;
         int threads = (args.length > 2) ? Integer.parseInt(args[2]) : 4;
@@ -42,18 +43,39 @@ public final class EngineMatch {
 
         EvaluatorConfiguration config = new EvaluatorConfiguration(Resources.DEFAULT_UCB_C, 1000, secondsPerMove,
                 threads, 0, false, false, Optional.empty(), Optional.empty());
-        EvaluatorConfiguration engineUnderTest = config;
+        //one match per variant of the networks, all played at the same time
+        java.util.List<String> variants = new java.util.ArrayList<>();
+        java.util.Map<String, EvaluatorConfiguration> engines = new java.util.LinkedHashMap<>();
         if (args.length > 4) {
             EvaluatorConfiguration saved = EvaluatorConfiguration.getInstance(new java.io.File(args[4]));
-            String networks = (args.length > 5) ? args[5] : "both";
-            engineUnderTest = new EvaluatorConfiguration(config.cValue(), config.maxRolloutDepth(), secondsPerMove, threads, 0,
-                    false, false, networks.equals("policy") ? Optional.empty() : saved.valueNetwork(),
-                    networks.equals("value") ? Optional.empty() : saved.policyNetwork());
-            CONSOLE.println("engine under test searches with: value network " + engineUnderTest.valueNetwork().isPresent()
-                    + ", policy network " + engineUnderTest.policyNetwork().isPresent());
+            for (String networks : ((args.length > 5) ? args[5] : "both").split(",")) {
+                variants.add(networks);
+                engines.put(networks, new EvaluatorConfiguration(config.cValue(), config.maxRolloutDepth(), secondsPerMove, threads, 0,
+                        false, false, networks.equals("policy") ? Optional.empty() : saved.valueNetwork(),
+                        networks.equals("value") ? Optional.empty() : saved.policyNetwork()));
+            }
+        } else {
+            variants.add("plain");
+            engines.put("plain", config);
         }
-        EvaluatorConfiguration testConfig = engineUnderTest;
+        CONSOLE.printf("Playing %d games, %ds per move, %d threads, new engine vs %s engine, variants %s%n",
+                games, secondsPerMove, threads, opponent, variants);
+        java.util.List<Thread> matches = new java.util.ArrayList<>();
+        for (String variant : variants) {
+            Thread thread = new Thread(() -> runMatch(variant, variants.size() > 1, engines.get(variant), config, opponent, games), "match-" + variant);
+            thread.start();
+            matches.add(thread);
+        }
+        for (Thread thread : matches) {
+            thread.join();
+        }
+    }
 
+    private static void runMatch(String label, boolean prefix, EvaluatorConfiguration testConfig, EvaluatorConfiguration config,
+                                 String opponent, int games) {
+        String tag = prefix ? "[" + label + "] " : "";
+        CONSOLE.println(tag + "engine under test searches with: value network " + testConfig.valueNetwork().isPresent()
+                + ", policy network " + testConfig.policyNetwork().isPresent());
         MoveChooser current = state -> {
             MCTSEvaluator evaluator = new MCTSEvaluator(state, testConfig);
             evaluator.log = false;
@@ -85,9 +107,6 @@ public final class EngineMatch {
             return (UltimateTickTacToeGameAction) evaluator.preformSearch();
         };
 
-        CONSOLE.printf("Playing %d games, %ds per move, %d threads, new engine vs %s engine%n",
-                games, secondsPerMove, threads, opponent);
-
         int newWins = 0;
         int opponentWins = 0;
         int draws = 0;
@@ -109,10 +128,10 @@ public final class EngineMatch {
                 draws++;
                 outcome = "draw";
             }
-            CONSOLE.printf("Game %d (new engine plays %s): %s  [%.1fs]%n", game, newEngineIsPlayerOne ? "X" : "O",
+            CONSOLE.printf("%sGame %d (new engine plays %s): %s  [%.1fs]%n", tag, game, newEngineIsPlayerOne ? "X" : "O",
                     outcome, (System.currentTimeMillis() - startTime) / 1000.0);
         }
-        CONSOLE.printf("%nResult: new engine %d - %s engine %d  (%d draws)%n", newWins, opponent, opponentWins, draws);
+        CONSOLE.printf("%n%sResult: new engine %d - %s engine %d  (%d draws)%n", tag, newWins, opponent, opponentWins, draws);
     }
 
     /**

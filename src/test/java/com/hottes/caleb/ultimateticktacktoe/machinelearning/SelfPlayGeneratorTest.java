@@ -64,4 +64,14 @@ class SelfPlayGeneratorTest {
         assertEquals(a.examples().size(), b.examples().size());
         assertEquals(a.resultForPlayerOne(), b.resultForPlayerOne());
     }
+
+    @Test
+    void theSearchValueOfAnExampleIsWhatTheSearchSaidAboutTheRealPosition() {
+        var config = new com.hottes.caleb.ultimateticktacktoe.gameindependant.EvaluatorConfiguration(1.4, 1000, 1, 1, 0, false, false,
+                java.util.Optional.empty(), java.util.Optional.empty());
+        var result = SelfPlayGenerator.mctsSearch(config).search(new BoardState(3));
+        assertTrue(result.value() >= -1 && result.value() <= 1, "value " + result.value());
+        //the start position is roughly balanced: a search that says it is won or lost has its sign or scale wrong
+        assertTrue(Math.abs(result.value()) < 0.6, "value " + result.value());
+    }
 }

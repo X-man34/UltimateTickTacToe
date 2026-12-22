@@ -20,7 +20,8 @@ row to win the game.
   can guide the search. They are trained with PyTorch (`tools/train/`),
   stored as small `.uttn` files and run by a plain-Java inference class. None
   is bundled yet: the networks trained so far do not beat plain search, so the
-  difficulty presets use plain MCTS.
+  difficulty presets use plain MCTS. See [TRAINING.md](TRAINING.md) and
+  `tools/pipeline.sh` to generate data, train and evaluate in one command.
 - **Three presets — EASY, MEDIUM, HARD** — plus a **Custom** mode exposing the
   raw engine knobs: UCB C value, compute time, thread count, and whether
   force-play is allowed. See [MCTS_ANALYSIS.md](MCTS_ANALYSIS.md) for how the

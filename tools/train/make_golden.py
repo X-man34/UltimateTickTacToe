@@ -16,7 +16,7 @@ import uttt_model as model
 def main():
     games, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
-    x, _, _, _ = data.load_dir(games)
+    x = data.load_dir(games)[0]
     x = x[::max(1, len(x) // 24)][:24]
     torch.manual_seed(7)
     cases = {}

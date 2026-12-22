@@ -50,7 +50,7 @@ def export_uttn(net, output_function, path):
         f.write(out)
 
 
-def write_evaluator_zip(directory, path, ucb_c=1.4, compute_time=5, threads=4):
+def write_evaluator_zip(directory, path, with_value=True, ucb_c=1.4, compute_time=5, threads=4):
     """packs valueNetwork.uttn and policyNetwork.uttn from a directory into an evaluator zip the game and EngineMatch load"""
     import json
     import zipfile
@@ -58,8 +58,9 @@ def write_evaluator_zip(directory, path, ucb_c=1.4, compute_time=5, threads=4):
 
     directory = Path(directory)
     config = {"UCB_C": ucb_c, "MaxRolloutDepth": 1000, "ComputeTime": compute_time, "Threads": threads, "Stupidity": 0,
-              "AllowForcePlay": False, "MaxTheCPU": False, "NeuralNets": ["value", "policy"]}
+              "AllowForcePlay": False, "MaxTheCPU": False, "NeuralNets": (["value"] if with_value else []) + ["policy"]}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("evaluatorConfig.json", json.dumps(config, indent=5))
-        z.write(directory / "valueNetwork.uttn", "value.uttn")
+        if with_value:
+            z.write(directory / "valueNetwork.uttn", "value.uttn")
         z.write(directory / "policyNetwork.uttn", "policy.uttn")

@@ -1,6 +1,7 @@
-"""Trains the value and policy networks on self-play games and writes valueNetwork.uttn / policyNetwork.uttn.
+"""Trains the policy network (and with --with-value the value network) on self-play games and writes policyNetwork.uttn
+(valueNetwork.uttn) and evaluator.zip.
 
-    uv run train.py <gamesDir> <outDir> [--epochs 60] [--patience 8] [--device cpu|cuda]
+    uv run train.py <gamesDir> <outDir> [--epochs 60] [--patience 8] [--device cpu|cuda] [--with-value]
 """
 import argparse
 import copy
@@ -42,7 +43,7 @@ def batches(n, size, rng):
 def fit(net, loss_fn, metric_fn, train, val, args, device, rng, name):
     """Adam with mini-batches; keeps the weights of the best validation epoch. Returns (best_score, best_epoch)."""
     net.to(device)
-    opt = torch.optim.Adam(net.parameters(), lr=args.lr)
+    opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=args.wd)
     best, best_epoch, best_state = float("inf"), 0, copy.deepcopy(net.state_dict())
     for epoch in range(1, args.epochs + 1):
         x, t = train[0], train[1]
@@ -75,13 +76,21 @@ def value_loss(out, target, _x):
     return F.mse_loss(torch.tanh(out).squeeze(1), target)
 
 
-def policy_loss(out, target, _x):
-    return -(target * F.log_softmax(out, dim=1)).sum(1).mean()
+def masked_log_softmax(out, x):
+    """log-probabilities over the playable cells only: the engine renormalises over its legal moves anyway, so the network
+    should not spend capacity (or loss) on cells nobody can play"""
+    v = x.view(len(x), 81, 4)
+    playable = (v[:, :, 2] * v[:, :, 3]) > 0
+    return F.log_softmax(out.masked_fill(~playable, -1e9), dim=1)
+
+
+def policy_loss(out, target, x):
+    return -(target * masked_log_softmax(out, x)).sum(1).mean()
 
 
 def value_metric(net, val, device):
     x, v = torch.from_numpy(val[0]).to(device), torch.from_numpy(val[1]).to(device)
-    return F.mse_loss(torch.tanh(net(x)).squeeze(1), v).item()
+    return F.mse_loss(torch.tanh(net(x)).squeeze(1), v).item()  # val[1] is the training target mix
 
 
 def policy_metric(net, val, device):
@@ -97,28 +106,40 @@ def main():
     ap.add_argument("--patience", type=int, default=8)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--wd", type=float, default=0.01, help="weight decay (AdamW)")
     ap.add_argument("--seed", type=int, default=12345)
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--q-weight", type=float, default=0.5,
+                    help="value target = (1 - w) * game result + w * the search's value of the position")
+    ap.add_argument("--with-value", action="store_true",
+                    help="also train the value network (off by default: only the policy network has been shown to help)")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     device = torch.device(args.device)
-    x, p, v, ids = data.load_dir(args.games)
+    x, p, z, q, ids = data.load_dir(args.games)
+    v = ((1 - args.q_weight) * z + args.q_weight * q).astype(np.float32)  # value target, only used with --with-value
     is_val = data.split_by_game(ids, 0.15, args.seed)
     print(f"{len(x)} positions from {len(np.unique(ids))} games, {is_val.sum()} validation positions")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
-    base = float(np.mean((v[is_val] - v[~is_val].mean()) ** 2))
-    vnet = model.value_net()
-    score, epoch = fit(vnet, value_loss, value_metric, (x[~is_val], v[~is_val]), (x[is_val], v[is_val]), args, device, rng, "value")
-    with torch.no_grad():
-        pred = torch.tanh(vnet(torch.from_numpy(x[is_val]).to(device))).squeeze(1).cpu().numpy()
-    sign = float(np.mean((pred > 0) == (v[is_val] > 0)))
-    print(f"value: validation MSE {score:.4f} (predicting the training mean: {base:.4f}), best epoch {epoch}, sign accuracy {sign:.3f}")
-    model.export_uttn(vnet.cpu(), model.TANH, out / "valueNetwork.uttn")
+    if args.with_value:
+        base = float(np.mean((v[is_val] - v[~is_val].mean()) ** 2))
+        vnet = model.value_net()
+        score, epoch = fit(vnet, value_loss, value_metric, (x[~is_val], v[~is_val]), (x[is_val], v[is_val]), args, device, rng, "value")
+        with torch.no_grad():
+            pred = torch.tanh(vnet(torch.from_numpy(x[is_val]).to(device))).squeeze(1).cpu().numpy()
+        decided = z[is_val] != 0
+        sign = float(np.mean((pred[decided] > 0) == (z[is_val][decided] > 0)))
+        mse_z = float(np.mean((pred - z[is_val]) ** 2))
+        base_z = float(np.mean((z[is_val] - z[~is_val].mean()) ** 2))
+        corr_q = float(np.corrcoef(pred, q[is_val])[0, 1])
+        print(f"value: validation MSE {score:.4f} on the target (predicting the training mean: {base:.4f}), best epoch {epoch}; "
+              f"against the game result MSE {mse_z:.4f} (mean: {base_z:.4f}), sign accuracy on decided games {sign:.3f}, correlation with the search value {corr_q:.3f}")
+        model.export_uttn(vnet.cpu(), model.TANH, out / "valueNetwork.uttn")
 
     mask = playable_mask(x[is_val])
     uniform = float(np.mean(np.log(mask.sum(1).clip(1))))
@@ -130,8 +151,8 @@ def main():
     top = float(np.mean(p[is_val][np.arange(mask.shape[0]), logits.argmax(1)] >= p[is_val].max(1) - 1e-6))
     print(f"policy: validation cross entropy {score:.4f} (uniform over playable cells: {uniform:.4f}), best epoch {epoch}, top-1 agreement {top:.3f}")
     model.export_uttn(pnet.cpu(), model.SOFTMAX, out / "policyNetwork.uttn")
-    model.write_evaluator_zip(out, out / "evaluator.zip")
-    print(f"wrote {out}/valueNetwork.uttn and policyNetwork.uttn, evaluator.zip in {time.time() - t0:.0f}s")
+    model.write_evaluator_zip(out, out / "evaluator.zip", with_value=args.with_value)
+    print(f"wrote {out}/policyNetwork.uttn and evaluator.zip in {time.time() - t0:.0f}s")
 
 
 if __name__ == "__main__":

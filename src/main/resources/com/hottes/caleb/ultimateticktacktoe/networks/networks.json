@@ -1,0 +1,7 @@
+[
+  {
+    "name": "bob",
+    "file": "bob.zip",
+    "description": "Plain search guided by a policy network trained on 2,000 self-play games (run2b). Thinks 10 s per move like HARD."
+  }
+]

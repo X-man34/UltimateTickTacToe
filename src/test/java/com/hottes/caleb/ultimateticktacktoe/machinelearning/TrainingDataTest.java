@@ -50,9 +50,9 @@ class TrainingDataTest {
         java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(new File(dir, "game_1.utg").toPath()))
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN);
         assertEquals('U' | 'T' << 8 | 'T' << 16 | 'G' << 24, b.getInt());
-        assertEquals(1, b.getInt());
+        assertEquals(2, b.getInt());
         assertEquals(n, b.getInt());
-        assertEquals(12 + 4 * n * (BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + 1), b.capacity());
+        assertEquals(12 + 4 * n * (BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + 2), b.capacity());
         assertEquals(game.examples().get(0).input()[0], b.getFloat(12), 0);//Python reads the same offsets
     }
 
@@ -103,5 +103,37 @@ class TrainingDataTest {
         saveGames(1);
         TrainingData data = TrainingData.load(dir);
         assertThrows(IllegalArgumentException.class, () -> data.splitByGame(0.5, 1));
+    }
+
+    @Test
+    void searchValuesAreSavedAndLoaded() throws IOException {
+        Game last = saveGames(2);
+        TrainingData data = TrainingData.load(dir);
+        int offset = data.size() - last.examples().size();
+        for (int i = 0; i < last.examples().size(); i++) {
+            assertEquals(last.examples().get(i).searchValue(), data.searchValue(offset + i), 0);
+        }
+    }
+
+    @Test
+    void versionOneFilesStillLoadWithTheGameResultAsSearchValue() throws IOException {
+        Game game = SelfPlayGenerator.playGame(SelfPlayGenerator.randomSearch(new Random(3)), 100, new Random(3));
+        int n = game.examples().size();
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(12 + 4 * n * (BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + 1))
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.putInt('U' | 'T' << 8 | 'T' << 16 | 'G' << 24).putInt(1).putInt(n);
+        game.examples().forEach(e -> {
+            for (float f : e.input()) b.putFloat(f);
+        });
+        game.examples().forEach(e -> {
+            for (float f : e.policy()) b.putFloat(f);
+        });
+        game.examples().forEach(e -> b.putFloat(e.value()));
+        java.nio.file.Files.write(new File(dir, "game_1.utg").toPath(), b.array());
+        TrainingData data = TrainingData.load(dir);
+        assertEquals(n, data.size());
+        for (int i = 0; i < n; i++) {
+            assertEquals(game.examples().get(i).value(), data.searchValue(i), 0);
+        }
     }
 }

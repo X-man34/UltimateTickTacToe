@@ -217,6 +217,36 @@ public class MCTSEvaluatorTest {
     }
 
     /**
+     * Once the search has proven the result (here: a forced win in one move) there is nothing left to learn, so it has to
+     * stop instead of spending the whole time budget re-visiting settled nodes, as it used to do at the end of every game.
+     * What went wrong: the root's children are created before the search starts, and a child that wins on the spot is
+     * created already settled, but nobody told the root, so it never counted as proven.
+     */
+    @org.junit.jupiter.api.Test
+    void aSearchStopsEarlyOnceTheOutcomeIsProven() {
+        for (int threads : new int[]{1, 4}) {
+            BoardState state = new BoardState(new SubBoardState[][]{
+                    {oneWin, empty, empty},
+                    {oneWin, empty, empty},
+                    {inProgress, empty, empty}},
+                    3);
+            state.setPlayerOneTurn(true);
+            state.setAllBoardsActivity(false);
+            state.setBoardActive(2, 0);
+            BoardState probe = state.getClone();
+            probe.preformAction(new UltimateTickTacToeGameAction(2, 0, 1, 0, 1));
+            MCTSEvaluator evaluator = new MCTSEvaluator(state, new EvaluatorConfiguration(1.4, 1000, 10, threads, 0, false, false, Optional.empty(), Optional.empty()));
+            evaluator.log = false;
+            evaluator.dispalyDialogAfterSearch = false;
+            long start = System.currentTimeMillis();
+            UltimateTickTacToeGameAction move = (UltimateTickTacToeGameAction) evaluator.preformSearch();
+            long took = System.currentTimeMillis() - start;
+            assertTrue(took < 3000, threads + " threads: a settled position still took " + took + " ms of a 10 s budget");
+            assertEquals(new UltimateTickTacToeGameAction(2, 0, 1, 0, 1), move, "it has to play the winning move it proved");
+        }
+    }
+
+    /**
      * the search samples a move from the policy network's output, after setting the weight of every illegal move to 0.
      */
     @Test

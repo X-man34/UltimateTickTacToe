@@ -21,7 +21,10 @@ import java.util.TreeSet;
  * On disk every game is one file, {@code game_<id>.utg}, a plain little-endian binary that Python reads with numpy:
  * magic "UTTG", int32 version (1), int32 n, then float32 {@code inputs[n][324]} (see {@link BoardEncoder}),
  * float32 {@code policy[n][81]} (how the search distributed its effort over the cells) and float32 {@code value[n]}
- * (how the game ended for the player to move: 1 win, 0 draw, -1 loss). One file per game means data can be added a game
+ * (how the game ended for the player to move: 1 win, 0 draw, -1 loss) and, from version 2 on, float32
+ * {@code searchValue[n]} (what the search itself made of the position, from the same point of view: a much less noisy
+ * estimate than the single game result). Version 1 files have no search values, they are read with the game result in
+ * their place. One file per game means data can be added a game
  * at a time, by several processes, and a crash never corrupts what is already there.
  * <p>
  * The game of every position is remembered because positions of one game look alike: splitting into training and
@@ -34,7 +37,7 @@ public final class TrainingData {
     private static final String PREFIX = "game_";
     private static final String SUFFIX = ".utg";
     private static final int MAGIC = 0x47545455;//"UTTG" read as a little-endian int
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     /**
      * one position of a game.
@@ -42,22 +45,26 @@ public final class TrainingData {
      * @param input  see {@link BoardEncoder#encode}
      * @param policy a distribution over the {@link BoardEncoder#CELLS} cells
      * @param value  the final result from the point of view of the player to move
+     * @param searchValue what the search thought of the position at the time, same point of view, -1 to 1
      */
-    public record Example(float[] input, float[] policy, float value) {
+    public record Example(float[] input, float[] policy, float value, float searchValue) {
     }
 
     private final float[][] inputs;
     private final float[][] policies;
     private final float[] values;
+    private final float[] searchValues;
     private final int[] gameIds;
 
-    public TrainingData(float[][] inputs, float[][] policies, float[] values, int[] gameIds) {
-        if (inputs.length != policies.length || inputs.length != values.length || inputs.length != gameIds.length) {
+    public TrainingData(float[][] inputs, float[][] policies, float[] values, float[] searchValues, int[] gameIds) {
+        if (inputs.length != policies.length || inputs.length != values.length || inputs.length != gameIds.length
+                || inputs.length != searchValues.length) {
             throw new IllegalArgumentException("all arrays need the same length");
         }
         this.inputs = inputs;
         this.policies = policies;
         this.values = values;
+        this.searchValues = searchValues;
         this.gameIds = gameIds;
     }
 
@@ -75,6 +82,10 @@ public final class TrainingData {
 
     public float value(int i) {
         return values[i];
+    }
+
+    public float searchValue(int i) {
+        return searchValues[i];
     }
 
     public int gameId(int i) {
@@ -102,7 +113,7 @@ public final class TrainingData {
         File target = new File(dir, PREFIX + gameId + SUFFIX);
         File temp = new File(dir, PREFIX + gameId + ".tmp");
         int n = examples.size();
-        ByteBuffer buffer = ByteBuffer.allocate(12 + 4 * n * (BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + 1)).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer buffer = ByteBuffer.allocate(12 + 4 * n * (BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + 2)).order(ByteOrder.LITTLE_ENDIAN);
         buffer.putInt(MAGIC).putInt(VERSION).putInt(n);
         for (Example e : examples) {
             checkLength(e.input().length, BoardEncoder.INPUT_SIZE, "input");
@@ -113,6 +124,7 @@ public final class TrainingData {
             for (float f : e.policy()) buffer.putFloat(f);
         }
         for (Example e : examples) buffer.putFloat(e.value());
+        for (Example e : examples) buffer.putFloat(e.searchValue());
         try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(temp.toPath()))) {
             out.write(buffer.array());
         }
@@ -143,6 +155,7 @@ public final class TrainingData {
         List<float[]> inputs = new ArrayList<>();
         List<float[]> policies = new ArrayList<>();
         List<Float> values = new ArrayList<>();
+        List<Float> searchValues = new ArrayList<>();
         List<Integer> gameIds = new ArrayList<>();
         for (File file : files) {
             int gameId = Integer.parseInt(file.getName().substring(PREFIX.length(), file.getName().length() - SUFFIX.length()));
@@ -152,31 +165,39 @@ public final class TrainingData {
                 throw new IOException(file + " is not a game file");
             }
             int version = buffer.getInt();
-            if (version != VERSION) {
-                throw new IOException(file + " has version " + version + ", expected " + VERSION);
+            if (version != 1 && version != VERSION) {
+                throw new IOException(file + " has version " + version + ", expected 1 or " + VERSION);
             }
             int rows = buffer.getInt();
-            if (rows < 1 || bytes.length != 12L + 4L * rows * (BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + 1)) {
+            int perRow = BoardEncoder.INPUT_SIZE + BoardEncoder.CELLS + (version == 1 ? 1 : 2);
+            if (rows < 1 || bytes.length != 12L + 4L * rows * perRow) {
                 throw new IOException(file + " has the wrong size for " + rows + " positions");
             }
             float[][] features = new float[rows][BoardEncoder.INPUT_SIZE];
             float[][] policy = new float[rows][BoardEncoder.CELLS];
             for (float[] row : features) readFloats(buffer, row);
             for (float[] row : policy) readFloats(buffer, row);
+            float[] gameValues = new float[rows];
+            for (int i = 0; i < rows; i++) {
+                gameValues[i] = buffer.getFloat();
+            }
             for (int i = 0; i < rows; i++) {
                 inputs.add(features[i]);
                 policies.add(policy[i]);
-                values.add(buffer.getFloat());
+                values.add(gameValues[i]);
+                searchValues.add(version == 1 ? gameValues[i] : buffer.getFloat());
                 gameIds.add(gameId);
             }
         }
         float[] valueArray = new float[values.size()];
+        float[] searchArray = new float[values.size()];
         int[] idArray = new int[values.size()];
         for (int i = 0; i < valueArray.length; i++) {
             valueArray[i] = values.get(i);
+            searchArray[i] = searchValues.get(i);
             idArray[i] = gameIds.get(i);
         }
-        return new TrainingData(inputs.toArray(new float[0][]), policies.toArray(new float[0][]), valueArray, idArray);
+        return new TrainingData(inputs.toArray(new float[0][]), policies.toArray(new float[0][]), valueArray, searchArray, idArray);
     }
 
     /**
@@ -186,14 +207,16 @@ public final class TrainingData {
         float[][] in = new float[indices.length][];
         float[][] pol = new float[indices.length][];
         float[] val = new float[indices.length];
+        float[] search = new float[indices.length];
         int[] ids = new int[indices.length];
         for (int i = 0; i < indices.length; i++) {
             in[i] = inputs[indices[i]];
             pol[i] = policies[indices[i]];
             val[i] = values[indices[i]];
+            search[i] = searchValues[indices[i]];
             ids[i] = gameIds[indices[i]];
         }
-        return new TrainingData(in, pol, val, ids);
+        return new TrainingData(in, pol, val, search, ids);
     }
 
     /**
