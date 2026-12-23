@@ -1,0 +1,4 @@
+[
+  {"name": "bob", "policy": "networks/bob/policy.uttn", "description": "Search guided by a policy network trained on 2,007 self-play games."},
+  {"name": "frank", "policy": "networks/frank/policy.uttn", "description": "Search guided by a policy network trained on 2,883 self-play games; unbeaten by bob in 8 games."}
+]

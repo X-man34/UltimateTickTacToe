@@ -1,0 +1,11 @@
+[package]
+name = "uttt-core"
+version = "0.1.0"
+description = "Ultimate Tic Tac Toe rules on bitboards, the network input encoding and the board symmetries"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1"

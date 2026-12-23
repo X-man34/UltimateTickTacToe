@@ -1,0 +1,12 @@
+[package]
+name = "uttt-nn"
+version = "0.1.0"
+description = "Plain Rust inference for the Ultimate Tic Tac Toe value and policy networks (.uttn files)"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+uttt-core = { path = "../uttt-core" }
+
+[dev-dependencies]
+serde_json = "1"

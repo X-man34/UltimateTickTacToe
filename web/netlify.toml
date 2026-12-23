@@ -1,0 +1,6 @@
+# The site is static: build it (the wasm engine needs Rust, see engine/uttt-wasm/build.sh) and publish dist/.
+# Building Rust nightly on Netlify's image is slow and fragile, so the plan is to build in CI and deploy with
+# `netlify deploy --prod --dir=dist`; the headers that enable threads are in public/_headers.
+[build]
+  command = "npm run build"
+  publish = "dist"

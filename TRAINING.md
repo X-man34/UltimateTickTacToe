@@ -103,7 +103,7 @@ the pipeline again with the same `--name`) rather than a different setting.
 
 The game lists every network in `src/main/resources/com/hottes/caleb/ultimateticktacktoe/networks/` as an opponent in the
 "Opponent" menu of a computer player, after EASY, MEDIUM and HARD. The first one is **bob**, the policy-only network from
-`data/models/run2b`. To add another: copy its `evaluator.zip` into that folder and add an entry (`name`, `file`,
+`data/models/bob`; the second is **frank** (`data/models/frank`, trained on more games, unbeaten by bob in 8 games). To add another: copy its `evaluator.zip` into that folder and add an entry (`name`, `file`,
 `description`) to `networks.json` there. The zip carries the search settings the opponent plays with (thinking time,
 threads); `write_evaluator_zip` in `tools/train/uttt_model.py` sets them. Bob thinks for 10 seconds with all cores, like HARD.
 

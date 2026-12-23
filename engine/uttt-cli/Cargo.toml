@@ -1,0 +1,12 @@
+[package]
+name = "uttt-cli"
+version = "0.1.0"
+description = "Command line front end of the Rust engine: a JSON-lines engine protocol and a speed benchmark"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+uttt-core = { path = "../uttt-core" }
+uttt-nn = { path = "../uttt-nn" }
+uttt-mcts = { path = "../uttt-mcts" }
+serde_json = "1"

@@ -49,3 +49,6 @@ bin/
 
 ### Generated training data ###
 data/selfplay/
+
+# Rust engine build output
+engine/target/

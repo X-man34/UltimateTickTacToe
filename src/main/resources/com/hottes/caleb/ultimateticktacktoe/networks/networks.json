@@ -3,5 +3,10 @@
     "name": "bob",
     "file": "bob.zip",
     "description": "Plain search guided by a policy network trained on 2,000 self-play games (run2b). Thinks 10 s per move like HARD."
+  },
+  {
+    "name": "frank",
+    "file": "frank.zip",
+    "description": "Plain search guided by a policy network trained on 2,883 self-play games (run2 + run-20261222-1603, lr 2e-3, weight decay 0.1). Unbeaten by bob in 8 games (2 wins, 6 draws). Thinks 10 s per move like HARD."
   }
 ]

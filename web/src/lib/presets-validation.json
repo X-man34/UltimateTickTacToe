@@ -1,0 +1,48 @@
+{
+  "games": 20,
+  "minScore": 0.6,
+  "note": "every search single-threaded with the preset's iteration budget; score = the stronger side's wins plus half its draws",
+  "pairs": [
+    {
+      "draws": 0,
+      "losses": 2,
+      "score": 0.9,
+      "stronger": "rosie",
+      "weaker": "pip",
+      "wins": 18
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "milo",
+      "weaker": "rosie",
+      "wins": 20
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "ada",
+      "weaker": "milo",
+      "wins": 20
+    },
+    {
+      "draws": 15,
+      "losses": 0,
+      "score": 0.625,
+      "stronger": "frank",
+      "weaker": "ada",
+      "wins": 5
+    },
+    {
+      "draws": 13,
+      "losses": 1,
+      "score": 0.625,
+      "stronger": "nova",
+      "weaker": "frank",
+      "wins": 6
+    }
+  ],
+  "seconds": 1339
+}

@@ -41,27 +41,46 @@ def batches(n, size, rng):
 
 
 def fit(net, loss_fn, metric_fn, train, val, args, device, rng, name):
-    """Adam with mini-batches; keeps the weights of the best validation epoch. Returns (best_score, best_epoch)."""
+    """AdamW with mini-batches; keeps the weights of the best validation epoch. Returns (best_score, best_epoch).
+
+    Stops after --patience epochs without an improvement of more than --min-delta. --schedule plateau halves the learning
+    rate after --plateau-patience such epochs, --schedule cosine decays it to zero over --epochs; both let the last epochs
+    settle instead of bouncing around at the full rate."""
     net.to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=args.wd)
+    sched = None
+    if args.schedule == "plateau":
+        sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=args.plateau_patience,
+                                                           threshold=args.min_delta, threshold_mode="abs")
+    elif args.schedule == "cosine":
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     best, best_epoch, best_state = float("inf"), 0, copy.deepcopy(net.state_dict())
     for epoch in range(1, args.epochs + 1):
         x, t = train[0], train[1]
         x, t = augmented(x, t, rng) if name == "policy" else augmented_value(x, t, rng)
         net.train()
+        train_loss, seen = 0.0, 0
         for b in batches(len(x), args.batch, rng):
             xb = torch.from_numpy(x[b]).to(device)
             tb = torch.from_numpy(t[b]).to(device)
             opt.zero_grad()
-            loss_fn(net(xb), tb, xb).backward()
+            loss = loss_fn(net(xb), tb, xb)
+            loss.backward()
             opt.step()
+            train_loss += loss.item() * len(b)
+            seen += len(b)
         net.eval()
         with torch.no_grad():
             score = metric_fn(net, val, device)
-        print(f"  {name} epoch {epoch}: validation {score:.4f}")
-        if score < best:
+        lr = opt.param_groups[0]["lr"]
+        print(f"  {name} epoch {epoch}: validation {score:.4f}  train {train_loss / seen:.4f}  lr {lr:.2e}")
+        if sched is not None:
+            sched.step(score) if args.schedule == "plateau" else sched.step()
+        if score < best - args.min_delta:
             best, best_epoch, best_state = score, epoch, copy.deepcopy(net.state_dict())
-        elif epoch - best_epoch >= args.patience:
+        elif score < best:
+            best, best_state = score, copy.deepcopy(net.state_dict())  # keep the better weights, but no patience reset
+        if epoch - best_epoch >= args.patience:
             break
     net.load_state_dict(best_state)
     return best, best_epoch
@@ -104,6 +123,12 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--epochs", type=int, default=60)
     ap.add_argument("--patience", type=int, default=8)
+    ap.add_argument("--min-delta", type=float, default=0.0,
+                    help="an epoch only counts as an improvement (for --patience) if it beats the best by more than this")
+    ap.add_argument("--schedule", choices=["none", "plateau", "cosine"], default="none", help="learning rate schedule")
+    ap.add_argument("--plateau-patience", type=int, default=3,
+                    help="with --schedule plateau: epochs without improvement before the learning rate is halved")
+    ap.add_argument("--threads", type=int, default=0, help="torch CPU threads (0: torch's default)")
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--wd", type=float, default=0.01, help="weight decay (AdamW)")
@@ -115,6 +140,8 @@ def main():
                     help="also train the value network (off by default: only the policy network has been shown to help)")
     args = ap.parse_args()
 
+    if args.threads > 0:
+        torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     device = torch.device(args.device)

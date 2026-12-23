@@ -1,0 +1,46 @@
+# Builds the web version (Rust engine -> WebAssembly, Svelte site) and deploys it to Netlify.
+# Needs repository secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID. Pull requests get a preview deploy, main the real one.
+# Not yet run: written alongside the code, check the first run.
+name: web
+on:
+  push:
+    branches: [main]
+    paths: [engine/**, web/**, data/models/**, .github/workflows/web.yml]
+  pull_request:
+    paths: [engine/**, web/**, data/models/**, .github/workflows/web.yml]
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (stable and nightly with rust-src, wasm32 target)
+        run: |
+          rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
+          rustup toolchain install nightly --profile minimal -c rust-src -t wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: Engine tests
+        run: cd engine && cargo test
+      - name: wasm-bindgen-cli (same version as the crate)
+        run: |
+          V=$(grep -A1 '^name = "wasm-bindgen"$' engine/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$V"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          engine/uttt-wasm/build.sh
+          cd web && npm ci && npm run check && npm run build
+      - name: Browser test
+        run: cd web && npx playwright-core install chromium && CHROME=$(node -e "console.log(require('playwright-core').chromium.executablePath())") npm run e2e
+      - name: Deploy to Netlify
+        if: env.NETLIFY_AUTH_TOKEN != ''
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          cd web
+          if [ "${{ github.event_name }}" = "push" ]; then PROD=--prod; else PROD=; fi
+          npx netlify-cli deploy --dir=dist $PROD

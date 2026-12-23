@@ -1,0 +1,27 @@
+{
+  "name": "web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+    "engine": "bash ../engine/uttt-wasm/build.sh",
+    "e2e": "node tests/e2e.mjs",
+    "networks": "node scripts/copy-networks.mjs",
+    "predev": "node scripts/copy-networks.mjs",
+    "prebuild": "node scripts/copy-networks.mjs"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.12",
+    "playwright-core": "^1.66.1",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.3"
+  }
+}

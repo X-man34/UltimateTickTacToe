@@ -1,0 +1,37 @@
+/* dark is the default; html[data-theme] is set by the theme switch (Dark / Light / System) */
+:root, :root[data-theme='dark'] {
+  --bg: #16171d;
+  --panel: #1e2029;
+  --text: #e8e8ee;
+  --grid: #0c0d11;
+  --line: #3a3d4d;
+  --cell: #22242e;
+  --cell-open: #27304a;
+  --cell-hover: #33406a;
+  --accent: #5b8cff;
+  --x: #e05a6b;
+  --o: #1fa88f;
+  --last: #f2a541;
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --bg: #f4f4f6;
+  --panel: #ffffff;
+  --text: #1d1d24;
+  --grid: #2d3142;
+  --line: #c9cbd6;
+  --cell: #ffffff;
+  --cell-open: #eef3ff;
+  --cell-hover: #d7e3ff;
+  --accent: #3b6cf5;
+  --x: #d1495b;
+  --o: #138a74;
+  --last: #f2a541;
+  color-scheme: light;
+}
+:root {
+  font-family: system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+body { margin: 0; }

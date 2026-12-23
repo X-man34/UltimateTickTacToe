@@ -22,6 +22,16 @@ class BundledNetworksTest {
         assertTrue(bob.configuration().valueNetwork().isEmpty(), "bob has no value network");
     }
 
+    @Test
+    void frankIsListedAsAPolicyOnlyOpponentAfterBob() {
+        List<BundledNetworks.Entry> networks = BundledNetworks.list();
+        assertEquals(List.of("bob", "frank"), networks.stream().map(BundledNetworks.Entry::name).toList());
+        BundledNetworks.Entry frank = networks.get(1);
+        assertTrue(frank.configuration().policyNetwork().isPresent(), "frank guides the search with a policy network");
+        assertTrue(frank.configuration().valueNetwork().isEmpty(), "frank has no value network");
+        assertEquals(10, frank.configuration().computeTime(), "frank thinks as long as bob and HARD");
+    }
+
     /**
      * the menu only shows entries that load, so a typo in the index or a missing zip would make a network vanish from
      * the game without anyone noticing. Every line of the index must therefore produce an entry.

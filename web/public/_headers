@@ -1,0 +1,4 @@
+# Cross-origin isolation: lets the engine's Web Workers share memory (SharedArrayBuffer), so the search can use every core.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

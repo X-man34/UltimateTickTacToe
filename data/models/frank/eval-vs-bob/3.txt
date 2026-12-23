@@ -1,0 +1,6 @@
+Playing 2 games, 3s per move, 2 threads, new engine vs bob engine, variants [policy]
+engine under test searches with: value network false, policy network true
+Game 1 (new engine plays X): draw  [195.2s]
+Game 2 (new engine plays O): draw  [156.1s]
+
+Result: new engine 0 - bob engine 0  (2 draws)

@@ -81,24 +81,91 @@ traversal time per iteration grows from about 3 us to over 12 us as the tree get
 
 ## Port to a web app
 
-Goal: play in a browser with no install. The pieces are the rules, the search, the network inference and the UI; the JavaFX UI
-cannot be reused, everything else can in some form.
+**Decided** (not started): the game becomes its own Netlify site on a subdomain of the main website. The engine runs on the
+player's own machine (no engine server) and can use every core. Engine in **Rust compiled to WebAssembly**, UI in
+**Svelte 5 + TypeScript + Vite**. The JavaFX app and the Java tools are **retired eventually**: the Java engine stays as the
+reference opponent until the Rust engine is at least as strong. Netlify can send custom headers, so the page can be
+cross-origin isolated, which is what shared-memory threads (`SharedArrayBuffer`) need.
 
-- **Options for the engine** (pick one; the modularisation below makes this easier):
-  1. *Rewrite the core in Rust (or C++) and compile to WebAssembly*, used by both the web app and the Java app (via JNI/Panama)
-     and by the training pipeline for fast self-play. Biggest effort, best speed, one engine everywhere.
-  2. *Compile the Java engine to JS/WASM* (TeaVM, or GraalVM/CheerpJ). Least rewriting, but the multithreaded tree search
-     does not map onto browser threads easily and the generated code is large.
-  3. *Run the Java engine on a server* behind a WebSocket/HTTP API and keep the browser a thin client. Simple and fast to
-     build, but needs hosting, costs CPU per player and adds latency.
-- **Threads in the browser:** Web Workers only; a shared tree needs `SharedArrayBuffer`, which needs the page to be served with
-  cross-origin isolation headers (COOP/COEP). Fallback: root parallelism (each worker searches its own tree, results merged).
-- **Networks:** `.uttn` is a tiny binary format and `FastNetwork` is about 300 lines, so inference ports directly to TypeScript or
-  Rust; the golden fixtures (`src/test/resources/golden`) become the cross-language test for the third implementation.
-- **UI:** HTML/CSS or canvas with TypeScript (React/Svelte); static hosting (GitHub Pages) if the engine runs client side.
-- **Opponent list:** the bundled-network index (`networks.json`) is already a plain file a web client can fetch.
-- **Open question:** how strong must the web bot be? A single-thread WASM engine at one second per move is far weaker than 24
-  desktop threads; the stupidity calibration (above) and a "thinking time" slider matter more there.
+**Architecture**
+
+```
+ Browser tab
+ ┌──────────────────────────┐   postMessage    ┌──────────────────────────────────────────────┐
+ │ main thread: Svelte UI   │ ───────────────► │ engine worker: owns the wasm module          │
+ │ board, menus, live stats │ ◄─────────────── │  rayon pool (wasm-bindgen-rayon) = N workers │
+ └──────────────────────────┘  stats ~5/s,     │  all sharing ONE WebAssembly.Memory (SAB):   │
+                               best move       │  one search tree, lock-free atomics          │
+                                               └──────────────────────────────────────────────┘
+```
+- The UI never runs engine code (the main thread may not block on `Atomics.wait`), so the page never freezes.
+- Threads: default `navigator.hardwareConcurrency - 1`, a slider up to all cores ("max out my CPU").
+- Not isolated (very old browser, or headers missing): a second, single-threaded wasm build is loaded and the UI says so.
+
+**Repository layout** (one repository, next to the Java code)
+- `engine/`, a Cargo workspace:
+  - `uttt-core`: the rules on bitboards (9-bit masks per sub-board and player, a 512-entry win table, the forced-board
+    rule, draws exactly as in `BoardState`), move generation, copy-make, the 8 symmetries, and `encode()`, a port of
+    `BoardEncoder` (same `[cell*4+channel]` layout, from the mover's point of view).
+  - `uttt-nn`: `.uttn` reader and forward pass, a port of `FastNetwork`.
+  - `uttt-mcts`: the search, with the conventions of `MCTSEvaluator` (score from the player to move, negamax back
+    propagation, win 1 / loss -1 / draw 0, virtual loss, MCTS-solver with `PROVEN_SCORE_WEIGHT`, 90% win/block rollouts,
+    PUCT with policy priors and `POLICY_EXPLORATION_C`, optional value net) and a port of `Stupidity`. The tree is a
+    preallocated node arena with atomic fields (visits, score as fixed-point i64, virtual loss, proven state, child range);
+    expansion is claimed with a compare-and-swap; an atomic bump allocator with a memory cap (when full, stop expanding and
+    keep searching). Stopping is a shared atomic flag, so the core needs no clock.
+  - `uttt-wasm`: the wasm-bindgen API: `Engine.new(config, policyBytes?, valueBytes?)`, `setPosition(moves)`,
+    `search(threads)` / `stop()`, `stats()` (iterations, depth, root value, top moves with visits and value), `bestMove()`.
+    Nightly Rust pinned in its `rust-toolchain.toml` (`+atomics,+bulk-memory`, `-Z build-std`), plus a non-threaded build
+    for the fallback.
+  - `uttt-cli`: a native binary: a JSON-lines engine protocol (position in, best move and statistics out), `selfplay`
+    writing the existing `.utg` format (so `tools/train` is unchanged), and `bench` (iterations/s per thread count).
+- `web/`, the Svelte + Vite app: `src/engine/` (the worker and a typed message protocol), `src/lib/` (board, opponent
+  picker, settings with the threads slider, thinking panel with live stats, move list, undo/redo), `public/networks/`
+  (`networks.json` and per network `config.json` + `policy.uttn`, generated from the evaluator zips by a small script so
+  the browser never unpacks zips), and `public/_headers` with
+  `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
+- Deployment: GitHub Actions builds both wasm variants and the web app and runs `netlify deploy --prod` (Netlify's own build
+  image is a poor fit for nightly Rust with build-std). The networks ship with the app (about 1.4 MB each). Use R2 only if
+  files get large; its objects then need CORS and `Cross-Origin-Resource-Policy: cross-origin`.
+
+**Keeping the two engines honest** (parity before Java is retired)
+- Rules: a test-scoped Java generator (reusing `RandomGames.java`) writes random game traces (per move: the legal moves,
+  the evaluation, the sub-board states and the `BoardEncoder` output) as JSON under `src/test/resources/golden/`; Rust
+  tests replay them, the same idea as `FastNetworkGoldenTest`.
+- Networks: a Rust test against the existing `src/test/resources/golden/{golden.json,policy.uttn,value.uttn}`.
+- Symmetries: `tools/train/symmetries.json`.
+- `.utg`: games written by Rust must load in `tools/train/uttt_data.py` and in Java `TrainingData`.
+- Strength: a `ProcessEngine` move chooser in `EngineMatch` drives `uttt-cli` over the JSON-lines protocol, so Rust plays
+  Java (plain and with the policy net) at equal time and threads. Retire Java only when Rust scores at least even over
+  40+ games.
+
+**Possible improvement found while testing:** the solver plays whichever forced win it proved first, not the shortest (a generated puzzle had a win in two, the engine chose a proved win in three). Storing the proof depth and preferring the fastest win (and the slowest loss) would look less like dawdling to a human.
+
+**Java first** (a small, separate change, not done: the Rust solver has the fix instead): fix the suspected solver gap at `MCTSEvaluator.java:391` (a node settled while
+being expanded does not pass its proof on to its ancestors), with a failing test first, and judge it with `engineMatch`.
+The port then copies the corrected behaviour.
+
+**Phases** (each ends green and usable)
+1. Toolchains (stable + nightly Rust, `wasm32-unknown-unknown`, `rust-src`); the `engine/` workspace; `uttt-core` with
+   the Java fixture generator and the parity tests.
+2. `uttt-nn` and its golden tests.
+3. `uttt-mcts` native and multithreaded; `uttt-cli` with the protocol and `bench`; `ProcessEngine` in `EngineMatch`; tune
+   until Rust is at least as strong as Java.
+4. `uttt-wasm` (threaded and fallback), the engine worker and a minimal Svelte board against the bot; `_headers`; a
+   Netlify preview deploy; the threads slider.
+5. The full UI: EASY/MEDIUM/HARD presets and the bundled networks, Custom, stupidity, live stats, stop / play now, last
+   move and active boards highlighted, undo/redo (see "UI improvements").
+6. Self-play moves to `uttt-cli` and `tools/pipeline.sh` is updated; then the JavaFX app and the Java tools are retired
+   (a separate decision).
+
+**Checks**
+- `cargo test` (parity fixtures, golden networks, solver tests ported from `MCTSEvaluatorTest`); `uttt-cli bench` shows
+  iterations/s growing with the thread count.
+- `engineMatch` Rust against Java, 40 games, equal settings.
+- Playwright in `web/`: `crossOriginIsolated === true`, the bot returns a legal move with N threads, the UI stays
+  responsive during a search, and the fallback works with the headers off.
+- The Netlify preview checked in Chrome, Firefox and Safari, with CPU use reaching N cores during a search.
 
 ## Modularise and refactor
 

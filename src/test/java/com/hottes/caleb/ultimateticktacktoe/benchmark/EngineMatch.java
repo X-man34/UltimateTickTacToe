@@ -19,8 +19,10 @@ import java.util.Optional;
  * two can be compared directly. Colours are swapped every game because moving first is worth something in this game.
  * <p>
  * Usage: {@code EngineMatch [games] [secondsPerMove] [threads] [opponent] [evaluatorZip] [networks]} where opponent is
- * {@code legacy} (default), {@code plain} (the current engine without networks) or {@code new} for a self play sanity
- * check. With an evaluator zip (written by tools/train/train.py) the engine under test searches with the networks in it;
+ * {@code legacy} (default), {@code plain} (the current engine without networks), {@code new} for a self play sanity
+ * check, a network opponent: the name of a bundled network (e.g. {@code bob}) or the path of an evaluator zip, played
+ * with its networks but this match's time and threads, or the Rust engine: {@code rust} (plain) or
+ * {@code rust:<policy.uttn>} (with a policy network), same time and threads (see {@link RustEngine}). With an evaluator zip (written by tools/train/train.py) the engine under test searches with the networks in it;
  * {@code networks} picks {@code both} (default), {@code value} or {@code policy} of them, or a comma separated list
  * such as {@code both,value,policy}, in which case every variant plays its own match at the same time.
  */
@@ -58,17 +60,47 @@ public final class EngineMatch {
             variants.add("plain");
             engines.put("plain", config);
         }
+        EvaluatorConfiguration opponentConfig = opponentConfiguration(opponent, config);
         CONSOLE.printf("Playing %d games, %ds per move, %d threads, new engine vs %s engine, variants %s%n",
                 games, secondsPerMove, threads, opponent, variants);
         java.util.List<Thread> matches = new java.util.ArrayList<>();
         for (String variant : variants) {
-            Thread thread = new Thread(() -> runMatch(variant, variants.size() > 1, engines.get(variant), config, opponent, games), "match-" + variant);
+            Thread thread = new Thread(() -> runMatch(variant, variants.size() > 1, engines.get(variant), opponentConfig, opponent, games), "match-" + variant);
             thread.start();
             matches.add(thread);
         }
         for (Thread thread : matches) {
             thread.join();
         }
+    }
+
+    /**
+     * the settings the opponent searches with. {@code legacy}, {@code plain} and {@code new} use the plain settings of
+     * the match. Anything else names a network opponent, either a bundled one (e.g. {@code bob}) or an evaluator zip file:
+     * it gets that opponent's networks but the match's time and threads, so that only the networks differ.
+     */
+    static EvaluatorConfiguration opponentConfiguration(String opponent, EvaluatorConfiguration plain) throws java.io.IOException {
+        if (opponent.equalsIgnoreCase("legacy") || opponent.equalsIgnoreCase("plain") || opponent.equalsIgnoreCase("new")
+                || isRust(opponent)) {
+            return plain;
+        }
+        EvaluatorConfiguration saved = null;
+        for (com.hottes.caleb.ultimateticktacktoe.machinelearning.BundledNetworks.Entry entry
+                : com.hottes.caleb.ultimateticktacktoe.machinelearning.BundledNetworks.list()) {
+            if (entry.name().equalsIgnoreCase(opponent)) {
+                saved = entry.configuration();
+            }
+        }
+        if (saved == null) {
+            java.io.File file = new java.io.File(opponent);
+            if (!file.isFile()) {
+                throw new IllegalArgumentException("Unknown opponent '" + opponent
+                        + "': use legacy, plain, new, a bundled network name or an evaluator zip");
+            }
+            saved = EvaluatorConfiguration.getInstance(file);
+        }
+        return new EvaluatorConfiguration(plain.cValue(), plain.maxRolloutDepth(), plain.computeTime(), plain.threads(), 0,
+                false, false, saved.valueNetwork(), saved.policyNetwork());
     }
 
     private static void runMatch(String label, boolean prefix, EvaluatorConfiguration testConfig, EvaluatorConfiguration config,
@@ -98,8 +130,17 @@ public final class EngineMatch {
                 System.setOut(CONSOLE);
             }
         };
-        MoveChooser challenger = opponent.equalsIgnoreCase("new") ? current
-                : opponent.equalsIgnoreCase("plain") ? plain : state -> {
+        RustEngine rust = null;
+        if (isRust(opponent)) {
+            try {
+                rust = new RustEngine(opponent.contains(":") ? opponent.substring(opponent.indexOf(':') + 1) : null,
+                        config.computeTime() * 1000L, config.threads());
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException("Could not start the Rust engine (build it with cargo build --release in engine/)", e);
+            }
+        }
+        MoveChooser challenger = (rust != null) ? rust : opponent.equalsIgnoreCase("new") ? current
+                : !opponent.equalsIgnoreCase("legacy") ? plain : state -> {
             LegacyMCTSEvaluator evaluator = new LegacyMCTSEvaluator(state, config);
             evaluator.log = false;
             evaluator.dispalyDialogAfterSearch = false;
@@ -132,6 +173,92 @@ public final class EngineMatch {
                     outcome, (System.currentTimeMillis() - startTime) / 1000.0);
         }
         CONSOLE.printf("%n%sResult: new engine %d - %s engine %d  (%d draws)%n", tag, newWins, opponent, opponentWins, draws);
+        if (rust != null) {
+            rust.close();
+        }
+    }
+
+    private static boolean isRust(String opponent) {
+        return opponent.equalsIgnoreCase("rust") || opponent.toLowerCase(java.util.Locale.ROOT).startsWith("rust:");
+    }
+
+    /**
+     * The Rust engine ({@code engine/uttt-cli}) as an opponent, driven over its JSON-lines protocol: one process per match,
+     * one request per move with the position as a snapshot. The binary is {@code engine/target/release/uttt-cli} unless the
+     * system property {@code uttt.cli} names another.
+     */
+    static final class RustEngine implements MoveChooser, AutoCloseable {
+        private final Process process;
+        private final java.io.BufferedWriter toEngine;
+        private final java.io.BufferedReader fromEngine;
+        private final String policy;
+        private final long timeMs;
+        private final int threads;
+        private long seed = 1;
+
+        RustEngine(String policy, long timeMs, int threads) throws java.io.IOException {
+            String cli = System.getProperty("uttt.cli", "engine/target/release/uttt-cli");
+            process = new ProcessBuilder(cli, "engine").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            toEngine = new java.io.BufferedWriter(new java.io.OutputStreamWriter(process.getOutputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            fromEngine = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            this.policy = policy;
+            this.timeMs = timeMs;
+            this.threads = threads;
+        }
+
+        /**
+         * the position as the protocol's snapshot: per sub board the cells of X (marker 1) and O (-1) as bit masks over
+         * row * 3 + col, the sub boards open to play, and who is to move
+         */
+        static org.json.JSONObject snapshot(BoardState state) {
+            int[] x = new int[9];
+            int[] o = new int[9];
+            int active = 0;
+            for (int major = 0; major < 9; major++) {
+                var sub = state.getMinorBoardAt(major / 3, major % 3);
+                for (int minor = 0; minor < 9; minor++) {
+                    double marker = sub.itemAt(minor / 3, minor % 3);
+                    if (marker == 1) {
+                        x[major] |= 1 << minor;
+                    } else if (marker == -1) {
+                        o[major] |= 1 << minor;
+                    }
+                }
+                active |= sub.isActive() ? 1 << major : 0;
+            }
+            return new org.json.JSONObject().put("x", x).put("o", o).put("active", active)
+                    .put("toMove", state.isPlayerOneTurn() ? "x" : "o");
+        }
+
+        @Override
+        public UltimateTickTacToeGameAction chooseMove(BoardState state) {
+            org.json.JSONObject request = new org.json.JSONObject().put("position", snapshot(state))
+                    .put("timeMs", timeMs).put("threads", threads).put("seed", seed++);
+            if (policy != null) {
+                request.put("policy", policy);
+            }
+            try {
+                toEngine.write(request.toString());
+                toEngine.newLine();
+                toEngine.flush();
+                String line = fromEngine.readLine();
+                if (line == null) {
+                    throw new IllegalStateException("the Rust engine stopped answering");
+                }
+                org.json.JSONObject answer = new org.json.JSONObject(line);
+                if (answer.has("error")) {
+                    throw new IllegalStateException("the Rust engine refused the position: " + answer.getString("error"));
+                }
+                return com.hottes.caleb.ultimateticktacktoe.machinelearning.Resources.getActionFromFlatIndex(answer.getInt("move"), 1, 3);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+
+        @Override
+        public void close() {
+            process.destroy();
+        }
     }
 
     /**

@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["uttt-core", "uttt-nn", "uttt-mcts", "uttt-cli", "uttt-wasm"]
+
+[workspace.package]
+edition = "2021"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# the search tests play many games; optimise them but keep overflow checks and debug assertions
+[profile.test]
+opt-level = 3

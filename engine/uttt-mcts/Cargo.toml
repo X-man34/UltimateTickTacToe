@@ -1,0 +1,13 @@
+[package]
+name = "uttt-mcts"
+version = "0.1.0"
+description = "Multithreaded Monte Carlo Tree Search for Ultimate Tic Tac Toe, with optional policy and value networks"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+uttt-core = { path = "../uttt-core" }
+uttt-nn = { path = "../uttt-nn" }
+
+[dev-dependencies]
+serde_json = "1"
