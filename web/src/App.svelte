@@ -4,7 +4,7 @@
   import EvalBar from './lib/EvalBar.svelte'
   import OpponentMaker from './lib/OpponentMaker.svelte'
   import OpponentPicker from './lib/OpponentPicker.svelte'
-  import { FRIEND, PRESETS, budget, describe, loadCustom, newOpponent, saveCustom, threadsFor, type Opponent } from './lib/opponents'
+  import { FRIEND, PRESETS, budget, describe, loadCustom, newOpponent, saveCustom, searchSettings, threadsFor, type Opponent } from './lib/opponents'
   import { EngineClient } from './engine/client'
   import type { Stats } from './engine/protocol'
   import { newGame, type Game } from './engine/rules'
@@ -127,7 +127,7 @@
       try {
         await ensureEngine(NOVA)
         // Nova's network and search budget, but at most ANALYSIS_SECONDS; the evaluation is shown live while it grows
-        const request = { moves: list, iterations: NOVA.iterations, timeMs: ANALYSIS_SECONDS * 1000, c: NOVA.c, policyC: NOVA.policyC, rolloutHeuristic: NOVA.rolloutHeuristic, maxNodes: Math.round(NOVA.maxNodesMillions * 1_000_000) }
+        const request = { moves: list, iterations: NOVA.iterations, timeMs: ANALYSIS_SECONDS * 1000, ...searchSettings(NOVA) }
         const { stats: result } = await client!.think(request, (live) => {
           if (live.iterations >= MIN_LIVE_ITERATIONS || live.proven !== null) liveEval = { key: key!, eval: evalFromStats(live, side, false) }
         })
@@ -199,10 +199,7 @@
         moves: Array.from(game.moves()),
         ...budget(o),
         stupidity: o.stupidity,
-        c: o.c,
-        policyC: o.policyC,
-        rolloutHeuristic: o.rolloutHeuristic,
-        maxNodes: Math.round(o.maxNodesMillions * 1_000_000),
+        ...searchSettings(o),
       }
       progress = 0
       const { move } = await client!.think(request, (s, ms) => {

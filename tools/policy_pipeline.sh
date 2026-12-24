@@ -68,7 +68,7 @@ elapsed() { local s=$(( $(date +%s) - START )); printf '%d:%02d' $((s / 3600)) $
 # Python with PyTorch: $PYTHON, the venv used so far on this machine, or uv
 if [ -n "${PYTHON:-}" ]; then PY=("$PYTHON")
 elif [ -x "$HOME/.cache/uttt-venv-pypi/bin/python" ]; then PY=("$HOME/.cache/uttt-venv-pypi/bin/python")
-else PY=(env UV_PROJECT_ENVIRONMENT="$HOME/.cache/uttt-venv" uv run --no-dev --project tools/train python); fi
+else PY=(env UV_PROJECT_ENVIRONMENT="$HOME/.cache/uttt-venv" uv run --no-dev --project "$PWD/tools/train" python); fi
 
 say "=== $NAME: ${HOURS} h budget on $JOBS cores (self-play at most $SELFPLAY_MIN min, training ~$TRAIN_MIN, evaluation ~$EVAL_MIN) ==="
 say "building the engine"

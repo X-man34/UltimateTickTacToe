@@ -6,6 +6,6 @@
     {"id": "milo", "name": "Milo", "icon": "🐢", "difficulty": "Medium", "blurb": "Slow and steady. Thinks a few moves ahead.", "base": "plain", "iterations": 11000, "maxSeconds": 4, "stupidity": 55},
     {"id": "ada", "name": "Ada", "icon": "🦉", "difficulty": "Hard", "blurb": "Wise old owl with a trained instinct for good moves.", "base": "bob", "iterations": 120000, "maxSeconds": 6, "stupidity": 0},
     {"id": "frank", "name": "Frank", "icon": "🤖", "difficulty": "Expert", "blurb": "The strongest network, given time to think.", "base": "frank", "iterations": 480000, "maxSeconds": 10, "stupidity": 0},
-    {"id": "nova", "name": "Nova", "icon": "🐉", "difficulty": "Master", "blurb": "Everything the engine has. Good luck.", "base": "frank", "iterations": 3000000, "maxSeconds": 15, "stupidity": 0}
+    {"id": "nova", "name": "Nova", "icon": "🐉", "difficulty": "Master", "blurb": "Everything the engine has. Good luck.", "base": "eugene", "iterations": 3000000, "maxSeconds": 15, "stupidity": 0, "policyC": 3.5, "rolloutHeuristic": 0.75, "growingExploration": 1, "maxNodes": 8000000}
   ]
 }

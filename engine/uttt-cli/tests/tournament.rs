@@ -25,6 +25,14 @@ fn the_website_presets_load_and_get_stronger_down_the_list() {
         assert!(stronger.config.stupidity <= weaker.config.stupidity, "{} is more stupid than {}", stronger.id, weaker.id);
     }
     assert!(all.iter().filter(|c| c.policy.is_some()).count() >= 3, "the top characters use a network");
+    let nova = &all[5];
+    let eugene = std::fs::read(repo("data/models/eugene/policyNetwork.uttn")).unwrap();
+    assert_eq!(nova.policy.as_ref().unwrap().to_bytes(), eugene);
+    assert_eq!(nova.config.policy_c, 3.5);
+    assert_eq!(nova.config.rollout_heuristic, 0.75);
+    assert_eq!(nova.config.growing_exploration, 1.0);
+    assert_eq!(nova.config.max_nodes, 8_000_000);
+    assert!(all[..5].iter().all(|c| c.config.growing_exploration == 0.0));
 }
 
 #[test]

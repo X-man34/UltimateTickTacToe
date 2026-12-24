@@ -1,7 +1,7 @@
 {
   "games": 20,
   "minScore": 0.6,
-  "note": "every search single-threaded with the preset's iteration budget, with tree reuse and delayed priors (prior_delay 32); score = the stronger side's wins plus half its draws. Budgets re-matched for the new engine (plain search x0.6, with a network x1.2): each character against its old self at the old budget on the previous engine: ada 48% +- 6% (100 games), frank 50% +- 12% (32 games). nova vs frank 57.5% is one game below the bar (was 62.5%, 6-1-13); 20 games give about +- 12%, and the pair was always the thinnest (TODO.md: Nova vs Frank separation). Afterwards Nova was raised to 3,000,000 iterations to separate it from Frank; not re-validated yet",
+  "note": "All 15 pairs, 20 games per pair and 10 starts per color. Each search uses one thread, tree reuse and the preset iteration budget, without the browser time cap. Draws count as half a point. Nova uses Eugene, policyC 3.5, rolloutHeuristic 0.75, growingExploration 1.0 and an 8-million-node limit.",
   "pairs": [
     {
       "draws": 1,
@@ -12,12 +12,36 @@
       "wins": 18
     },
     {
-      "draws": 1,
+      "draws": 0,
       "losses": 0,
-      "score": 0.975,
+      "score": 1.0,
+      "stronger": "milo",
+      "weaker": "pip",
+      "wins": 20
+    },
+    {
+      "draws": 2,
+      "losses": 0,
+      "score": 0.95,
       "stronger": "milo",
       "weaker": "rosie",
-      "wins": 19
+      "wins": 18
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "ada",
+      "weaker": "pip",
+      "wins": 20
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "ada",
+      "weaker": "rosie",
+      "wins": 20
     },
     {
       "draws": 2,
@@ -28,21 +52,78 @@
       "wins": 18
     },
     {
-      "draws": 10,
+      "draws": 0,
       "losses": 0,
-      "score": 0.75,
+      "score": 1.0,
       "stronger": "frank",
-      "weaker": "ada",
-      "wins": 10
+      "weaker": "pip",
+      "wins": 20
     },
     {
-      "draws": 13,
-      "losses": 2,
-      "score": 0.575,
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "frank",
+      "weaker": "rosie",
+      "wins": 20
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "frank",
+      "weaker": "milo",
+      "wins": 20
+    },
+    {
+      "draws": 12,
+      "losses": 1,
+      "score": 0.65,
+      "stronger": "frank",
+      "weaker": "ada",
+      "wins": 7
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "nova",
+      "weaker": "pip",
+      "wins": 20
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "nova",
+      "weaker": "rosie",
+      "wins": 20
+    },
+    {
+      "draws": 0,
+      "losses": 0,
+      "score": 1.0,
+      "stronger": "nova",
+      "weaker": "milo",
+      "wins": 20
+    },
+    {
+      "draws": 6,
+      "losses": 0,
+      "score": 0.85,
+      "stronger": "nova",
+      "weaker": "ada",
+      "wins": 14
+    },
+    {
+      "draws": 8,
+      "losses": 0,
+      "score": 0.8,
       "stronger": "nova",
       "weaker": "frank",
-      "wins": 5
+      "wins": 12
     }
   ],
-  "seconds": 364
+  "seconds": 664,
+  "command": "engine/target/release/uttt-cli tournament web/src/lib/presets.json --games 20 --jobs 24 --pairs all --out web/src/lib/presets-validation.json"
 }

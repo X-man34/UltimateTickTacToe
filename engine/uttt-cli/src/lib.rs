@@ -9,7 +9,8 @@
 //! * the position: either `position` (a snapshot: per sub board the cells of X and of O as 9-bit masks over
 //!   `row * 3 + col`, the sub boards open to the player to move, and who that is) or `moves` (cell indices from the start)
 //! * the budget: `timeMs` and/or `iterations` (at least one); the search also stops when the outcome is proved
-//! * optional: `threads` (default 1), `c`, `policyC`, `rolloutHeuristic` (0-1), `stupidity` (0-100), `seed`, `maxNodes`,
+//! * optional: `threads` (default 1), `c`, `policyC`, `growingExploration` (default 0), `rolloutHeuristic` (0-1),
+//!   `stupidity` (0-100), `seed`, `maxNodes`,
 //!   `policy` and `value`, `reuse` (default true: continue the previous search when this position follows from it)
 //!   (paths of `.uttn` files, loaded once and kept), `id` (echoed back)
 //!
@@ -145,6 +146,7 @@ pub fn search_config(request: &Value) -> Result<SearchConfig, String> {
         max_nodes: opt_u64(request, "maxNodes")?.map_or(defaults.max_nodes, |n| n as usize),
         stupidity: opt_u64(request, "stupidity")?.unwrap_or(0).min(100) as u32,
         seed: opt_u64(request, "seed")?.unwrap_or(defaults.seed),
+        growing_exploration: opt_f64(request, "growingExploration")?.unwrap_or(defaults.growing_exploration).max(0.0),
         prior_delay: opt_u64(request, "priorDelay")?.map_or(defaults.prior_delay, |d| d.min(u64::from(u32::MAX)) as u32),
     })
 }

@@ -46,7 +46,7 @@ symmetry moves a cell's four input channels together, and a policy's weight with
 Table: `tools/train/symmetries.json` (`table[s][cell]` = where the cell goes). Code: `uttt-core/src/symmetry.rs`, Java
 `BoardEncoder`. Tests: `SymmetryGoldenTest` (Java against the JSON), `uttt-core/tests/symmetry.rs`.
 
-## `.uttn`: a network
+## `.uttn` version 1 (Rust and Java)
 
 | field | type |
 |---|---|
@@ -78,6 +78,42 @@ Code: written by `tools/train/uttt_model.py` (`export_uttn`), read by `engine/ut
 Tests: `src/test/resources/golden/{golden.json,value.uttn,policy.uttn}` (made by `tools/train/make_golden.py`: seeded networks
 and PyTorch's outputs on real positions) must be reproduced to 1e-5 by Rust (`uttt-nn/tests/files.rs`) and Java
 (`FastNetworkGoldenTest`).
+
+## `.uttn` version 2 (Rust route policies)
+
+The board input and 81 output indices are unchanged. Each legal move gets a logit from the same network. For cell
+`9*i + j`, the source is board `i` and the destination is board `j`. The destination may be closed, giving the opponent
+free choice. Features include line counts, immediate wins and blocks, open boards and possible return moves, all
+from the current player's perspective. The model has no fixed orientation. Rotating the board rotates the policy.
+
+| Field | Type |
+|---|---|
+| magic, version | 4 bytes `UTTN`, i32 2 |
+| message passing rounds R | i32, 0 to 4 |
+| logit multiplier | f32, positive and finite |
+| number of affine layers | i32, 1 to 16 |
+| each layer | i32 inputs and outputs (1 to 512), f32 weights [inputs][outputs], f32 biases [outputs] |
+
+All parameters must be finite, consecutive shapes must match the operations below and no trailing bytes are allowed.
+The training code folds input standardization and batch normalization into the weights and biases.
+`uttt-nn/src/route/features.rs` defines the order and values of every feature. Both inference and
+`uttt-nn/examples/policy_data.rs` (the trainer's binary pipe) use that implementation.
+
+With R = 0 the first layer takes a move's 96 features directly. Hidden layers use ReLU and the final layer is linear
+with one output. Apply softmax to the scaled logits of legal moves only, returning zero for illegal cells.
+
+With R > 0 each position also has 9 nodes (48 features per board) and 81 directed edges (16 features per cell).
+Each round applies three affine layers in file order.
+
+1. Map each current node to two C-dimensional vectors, source and destination (C up to 32).
+2. Map each edge to C values. For edge (i,j), add the source vector of i and destination vector of j and apply ReLU.
+3. Concatenate each current node with its outgoing mean, outgoing maximum and incoming mean, in that order. All
+   reductions use nine edges, including the diagonal. Map to a state of up to 64 values and apply ReLU. Append this
+   state to the **original** 48 node features to get the node for the next round.
+
+One final node projection produces two vectors of the first hidden layer's width (up to 64 each). The remaining
+layers form the same move scorer as for R = 0, with at least one hidden layer. Add the source and destination
+projections to the first move layer's result **before** its ReLU. A training-only search-value head is never exported.
 
 ## `.utg`: one self-play game
 

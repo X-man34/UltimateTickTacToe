@@ -141,3 +141,19 @@ fn a_session_reuses_its_search_when_the_game_goes_on() {
     let fifth = ask_in(json!({"moves": [], "iterations": 1000, "stupidity": 30}));
     assert_eq!(fifth["reused"], false, "a new game: the start is not in the tree any more");
 }
+
+#[test]
+fn growing_exploration_is_opt_in_and_changes_policy_search() {
+    let frank = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/models/frank/policyNetwork.uttn");
+    let mut request = json!({"moves": [40], "iterations": 12000, "seed": 73, "threads": 1, "policy": frank});
+    let baseline = ask(request.clone());
+    assert!(baseline["error"].is_null());
+    request["growingExploration"] = json!(0);
+    let disabled = ask(request.clone());
+    assert_eq!(baseline["children"], disabled["children"]);
+    request["growingExploration"] = json!(1.0);
+    let tuned = ask(request);
+    assert!(tuned["error"].is_null());
+    assert_eq!(baseline["iterations"], tuned["iterations"]);
+    assert_ne!(baseline["children"], tuned["children"]);
+}

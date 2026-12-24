@@ -28,7 +28,9 @@ async function waitFor(url) {
 async function playOneMove(page, label) {
   await page.waitForFunction(() => document.querySelector('[data-testid=status]')?.textContent === 'Your move.', null, { timeout: 20000 })
   check((await page.getAttribute('html', 'data-theme')) === 'dark', `${label}: dark mode is the default`)
-  // a custom opponent made in the opponent maker: frank, thinking one second a move (keeps the test short)
+  // Play Frank in the threaded build and Eugene in the single-threaded build.
+  const model = label === 'isolated' ? 'frank' : 'eugene'
+  const opponentName = `quick ${model}`
   const cards = await page.$$eval('.card .name', (n) => n.map((e) => e.textContent))
   check(['Pip', 'Rosie', 'Milo', 'Ada', 'Frank', 'Nova'].every((n) => cards.includes(n)), `${label}: the gallery shows the characters (${cards.join(', ')})`)
   const badges = await page.$$eval('.card .badge', (b) => b.map((e) => e.textContent))
@@ -39,9 +41,12 @@ async function playOneMove(page, label) {
   check(tip[0] === '1' && tip[1].includes('owl'), `${label}: hovering a character shows its description (${tip[1].trim().slice(0, 40)}...)`)
   await page.click('[data-opponent=frank]')
   await page.click('[data-testid=make-opponent]')
-  await page.fill('[data-testid=maker-name]', 'quick frank')
+  await page.fill('[data-testid=maker-name]', opponentName)
   const methods = await page.$$eval('[data-testid=maker] .method-name', (m) => m.map((e) => e.textContent))
-  check(methods.join(',') === 'Default,Bob AI,Frank AI', `${label}: the search methods are Default, Bob AI, Frank AI (${methods.join(', ')})`)
+  check(methods.join(',') === 'Default,Bob AI,Frank AI,Eugene AI', `${label}: the available search methods are ${methods.join(', ')}`)
+  const modelInput = page.getByTestId(`maker-base-${model}`)
+  await page.locator('label.method').filter({ has: modelInput }).click()
+  check(await modelInput.isChecked(), `${label}: the maker can select ${model}`)
   await page.$eval('[data-testid=maker-stupidity]', (el) => { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })) })
   const stupidityLabel = await page.$eval('[data-testid=maker-stupidity]', (el) => el.closest('label').textContent.trim())
   check(/wins about 30% against full strength/.test(stupidityLabel), `${label}: the stupidity slider shows its calibrated strength (${stupidityLabel})`)
@@ -52,7 +57,7 @@ async function playOneMove(page, label) {
   await page.$eval('[data-testid=maker-think]', (el) => { el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })) })
   await page.click('[data-testid=maker-save]')
   const selected = await page.$eval('.card.selected .name', (el) => el.textContent)
-  check(selected === 'quick frank', `${label}: the new opponent is saved and selected (${selected})`)
+  check(selected === opponentName, `${label}: the new opponent is saved and selected (${selected})`)
   const sizes = () => page.$$eval('button.cell', (cells) => cells.map((c) => { const r = c.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] }))
   const before = await sizes()
   // measure how long the main thread is ever blocked while the bot thinks

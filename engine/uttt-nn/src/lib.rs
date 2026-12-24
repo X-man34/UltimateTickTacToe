@@ -1,6 +1,6 @@
 //! The value and policy networks in plain Rust, the twin of the Java `FastNetwork`.
 //!
-//! # What a network computes
+//! # What a version 1 network computes
 //! The input is the encoding of [`uttt_core::Board::encode`]: for each of the 9 sub boards 3x3 cells with 4 channels.
 //! 1. optionally a convolution that looks at each sub board on its own: a 3x3 window over its cells (zero padding, so the
 //!    output is again 3x3 per sub board), `conv_channels` output channels, ReLU;
@@ -18,6 +18,10 @@
 //! number of convolution channels (0 for none), then with a convolution its weights `[out][in=4][row 3][col 3]` and biases
 //! `[out]`, then i32 number of dense layers and for each: i32 inputs, i32 outputs, weights `[in][out]` (row major) and
 //! biases `[out]`. Written by `tools/train/uttt_model.py` and the Java `FastNetwork`.
+//! Version 2 policies use the same board encoding but share one scorer across legal moves.
+//! See [`route`] for their feature layout and inference.
+
+pub mod route;
 
 use std::fmt;
 use std::io::{self, Write};
@@ -97,7 +101,7 @@ impl fmt::Display for NetworkError {
         match self {
             NetworkError::NotANetwork => write!(f, "not a network file (it should start with UTTN)"),
             NetworkError::UnsupportedVersion(v) => {
-                write!(f, "network file version {v} is not supported, expected {VERSION}")
+                write!(f, "network file version {v} is not supported, expected {VERSION} or {}", route::VERSION)
             }
             NetworkError::Truncated => write!(f, "the network file ends too early"),
             NetworkError::TrailingData => write!(f, "unexpected data after the last layer"),
@@ -143,6 +147,7 @@ pub struct Scratch {
 /// A network, ready to evaluate positions. See the crate documentation.
 #[derive(Clone, Debug)]
 pub struct Network {
+    route: Option<route::Config>,
     output_function: OutputFunction,
     flatten_order: FlattenOrder,
     /// as given (file order), kept so the network can be written out again
@@ -217,6 +222,7 @@ impl Network {
             max_width = max_width.max(outputs);
         }
         Ok(Network {
+            route: None,
             output_function,
             flatten_order,
             conv,
@@ -235,6 +241,9 @@ impl Network {
             return Err(NetworkError::NotANetwork);
         }
         let version = r.i32()?;
+        if version == route::VERSION {
+            return route::read(&mut r);
+        }
         if version != VERSION {
             return Err(NetworkError::UnsupportedVersion(version));
         }
@@ -280,8 +289,12 @@ impl Network {
     /// writes the network in the `.uttn` format.
     pub fn write(&self, out: &mut impl Write) -> io::Result<()> {
         out.write_all(MAGIC)?;
-        for v in [VERSION, self.output_function as i32, self.flatten_order as i32, self.conv_channels as i32] {
-            out.write_all(&v.to_le_bytes())?;
+        if let Some(config) = &self.route {
+            config.write(out)?;
+        } else {
+            for v in [VERSION, self.output_function as i32, self.flatten_order as i32, self.conv_channels as i32] {
+                out.write_all(&v.to_le_bytes())?;
+            }
         }
         if let Some(c) = &self.conv {
             write_floats(out, &c.weights)?;
@@ -306,6 +319,9 @@ impl Network {
 
     /// how many numbers [`Network::forward`] returns: 1 for a value network, 81 for a policy network.
     pub fn output_size(&self) -> usize {
+        if self.route.is_some() {
+            return CELLS;
+        }
         self.layers.last().expect("a network has layers").outputs()
     }
 
@@ -345,6 +361,9 @@ impl Network {
             scratch.first.len() >= self.max_width && scratch.conv.len() >= CELLS * self.conv_channels,
             "this scratch belongs to a smaller network; make one with Network::scratch"
         );
+        if let Some(config) = &self.route {
+            return config.forward(&self.layers, input, scratch);
+        }
         let Scratch { conv, first, second } = scratch;
         // where the current activations are, and how many there are
         #[derive(Clone, Copy)]

@@ -4,7 +4,7 @@
 import presetFile from './presets.json'
 import calibration from './stupidity-calibration.json'
 
-export type Base = 'plain' | 'bob' | 'frank'
+export type Base = 'plain' | 'bob' | 'frank' | 'eugene'
 export type EndCondition = 'iterations' | 'time'
 
 export interface Opponent {
@@ -30,8 +30,10 @@ export interface Opponent {
   threads: number
   /** UCB exploration constant */
   c: number
-  /** how strongly the policy network steers the search (only with bob or frank) */
+  /** how strongly the policy network steers the search */
   policyC: number
+  /** visit-based policy exploration used by the built-in Nova preset */
+  growingExploration?: number
   /** how often a playout takes or blocks a win instead of moving at random, 0 to 1 */
   rolloutHeuristic: number
   /** the most tree nodes, in millions (32 bytes each) */
@@ -51,7 +53,8 @@ export const ITERATION_TIME_CAP_SECONDS = 120
 export const BASES: { base: Base; label: string; strength: number; description: string }[] = [
   { base: 'plain', label: 'Default', strength: 1, description: 'Plain tree search, no neural network.' },
   { base: 'bob', label: 'Bob AI', strength: 2, description: 'Search guided by a neural network trained on 2,007 games. Stronger than Default.' },
-  { base: 'frank', label: 'Frank AI', strength: 3, description: 'Search guided by a neural network trained on 2,883 games. The strongest; beats Bob AI.' },
+  { base: 'frank', label: 'Frank AI', strength: 3, description: 'Search guided by a neural network trained on 2,883 games. Beats Bob AI.' },
+  { base: 'eugene', label: 'Eugene AI', strength: 3, description: 'Compact policy trained on 4,000 overnight games. Guides Nova.' },
 ]
 
 /** the difficulties in order, for the badge colours */
@@ -72,6 +75,10 @@ export const PRESETS: Opponent[] = presetFile.presets.map((p) => ({
   iterations: p.iterations,
   thinkSeconds: p.maxSeconds,
   stupidity: p.stupidity,
+  policyC: p.policyC ?? DEFAULTS.policyC,
+  rolloutHeuristic: p.rolloutHeuristic ?? DEFAULTS.rolloutHeuristic,
+  growingExploration: p.growingExploration,
+  maxNodesMillions: p.maxNodes === undefined ? DEFAULTS.maxNodesMillions : p.maxNodes / 1_000_000,
 }))
 
 /** two people taking turns on one device; the first card of the gallery */
@@ -124,6 +131,17 @@ export function newOpponent(from: Opponent): Opponent {
 /** the threads an opponent asks for, given the machine (0 = all of them) */
 export function threadsFor(o: Opponent, cores: number): number {
   return o.threads > 0 ? Math.min(o.threads, cores) : cores
+}
+
+/** Search settings sent by both the bot and analysis paths. */
+export function searchSettings(o: Opponent) {
+  return {
+    c: o.c,
+    policyC: o.policyC,
+    rolloutHeuristic: o.rolloutHeuristic,
+    ...(o.builtIn && o.growingExploration !== undefined ? { growingExploration: o.growingExploration } : {}),
+    maxNodes: Math.round(o.maxNodesMillions * 1_000_000),
+  }
 }
 
 /** what the engine is asked: a budget of iterations (with a time cap) or a time */

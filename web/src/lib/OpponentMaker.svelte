@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The opponent maker: pick a search method (Default, Bob AI, Frank AI), how long it searches (iterations or time) and
+  // The opponent maker: pick a search method, how long it searches (iterations or time) and
   // how well it plays. The rest is under "Advanced".
   import { untrack } from 'svelte'
   import { BASES, DEFAULTS, ICONS, MAX_ITERATIONS, MIN_ITERATIONS, formatCount, strengthAt, type Opponent } from './opponents'
@@ -105,7 +105,7 @@
         </label>
         <label>Network guidance: {draft.policyC.toFixed(1)}
           <input type="range" min="0.5" max="8" step="0.1" bind:value={draft.policyC} disabled={!usesNetwork} />
-          <small>How strongly the neural network steers the search ({DEFAULTS.policyC} by default){usesNetwork ? '' : '; only with Bob AI or Frank AI'}.</small>
+          <small>How strongly the neural network steers the search ({DEFAULTS.policyC} by default){usesNetwork ? '' : '; only with a policy network'}.</small>
         </label>
         <label>Playout tactics: {Math.round(draft.rolloutHeuristic * 100)}%
           <input type="range" min="0" max="1" step="0.05" bind:value={draft.rolloutHeuristic} />

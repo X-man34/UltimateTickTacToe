@@ -34,11 +34,14 @@ pub struct SearchConfig {
     /// this many visits (0: at once, when the node is expanded). Most expanded nodes are hardly visited, so a delay saves
     /// most network calls; the root always gets its priors at once.
     pub prior_delay: u32,
+    /// Additional policy exploration per unit of ln(1 + parent visits / 1024).
+    /// Zero keeps the policy exploration constant throughout the search.
+    pub growing_exploration: f64,
 }
 
 impl Default for SearchConfig {
     fn default() -> Self {
-        SearchConfig { c: 1.4, policy_c: 2.5, rollout_heuristic: 0.9, max_nodes: 1 << 24, stupidity: 0, seed: 0x5EED, prior_delay: 32 }
+        SearchConfig { c: 1.4, policy_c: 2.5, rollout_heuristic: 0.9, max_nodes: 1 << 24, stupidity: 0, seed: 0x5EED, prior_delay: 32, growing_exploration: 0.0 }
     }
 }
 
@@ -438,6 +441,10 @@ impl Search {
         let parent_visits = f64::from(parent.effective_visits().max(1));
         let (log_parent, sqrt_parent) = (parent_visits.ln(), parent_visits.sqrt());
         let with_priors = self.policy.is_some();
+        let mut policy_c = self.config.policy_c;
+        if with_priors && self.config.growing_exploration != 0.0 {
+            policy_c += self.config.growing_exploration * (parent_visits / 1024.0).ln_1p();
+        }
         let mut best = (f64::NEG_INFINITY, first);
         for index in first..first + count {
             let child = self.arena.get(index);
@@ -449,7 +456,7 @@ impl Search {
                 // the child's score is from the opponent's point of view, so it is negated
                 if with_priors {
                     let exploitation = if visits > 0.0 { -child.effective_score() / visits } else { 0.0 };
-                    exploitation + self.config.policy_c * f64::from(child.prior()) * sqrt_parent / (1.0 + visits)
+                    exploitation + policy_c * f64::from(child.prior()) * sqrt_parent / (1.0 + visits)
                 } else if visits > 0.0 {
                     -child.effective_score() / visits + self.config.c * (log_parent / visits).sqrt()
                 } else {

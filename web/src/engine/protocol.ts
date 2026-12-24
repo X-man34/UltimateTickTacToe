@@ -23,6 +23,7 @@ export interface ThinkRequest {
   seed?: number
   c?: number
   policyC?: number
+  growingExploration?: number
   rolloutHeuristic?: number
   maxNodes?: number
   /** stop after this many iterations (with timeMs as a cap) */
