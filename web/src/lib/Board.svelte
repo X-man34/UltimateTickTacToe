@@ -11,10 +11,12 @@
     hints: Map<number, number>
     /** a cell to outline (the move hovered in the move list) */
     highlight: number | null
+    /** a verdict badge on the last move (AI analysis); `pending` while the verdict is being worked out */
+    mark?: { symbol: string; color: string; label: string; pending?: boolean; refining?: boolean } | null
     disabled: boolean
     onplay: (cell: number) => void
   }
-  let { cells, subBoards, active, legal, lastMove, hints, highlight, disabled, onplay }: Props = $props()
+  let { cells, subBoards, active, legal, lastMove, hints, highlight, mark: verdict = null, disabled, onplay }: Props = $props()
 
   const mark = (v: number) => (v === 1 ? 'X' : v === 2 ? 'O' : '')
   const cellsOf = (major: number) => Array.from({ length: 9 }, (_, minor) => major * 9 + minor)
@@ -45,6 +47,13 @@
           onclick={() => onplay(cell)}
         >
           {mark(cells[cell])}
+          {#if verdict && lastMove === cell}
+            {#if verdict.pending}
+              <span class="thinking" title={verdict.label} data-testid="verdict-pending"></span>
+            {:else}
+              <span class={['verdict', { refining: verdict.refining }]} style:background={verdict.color} title={verdict.label} data-testid="verdict" data-refining={verdict.refining ? 'yes' : 'no'}>{verdict.symbol}</span>
+            {/if}
+          {/if}
           {#if hints.has(cell) && !cells[cell]}
             <span class="hint" style:opacity={0.2 + 0.8 * (hints.get(cell) ?? 0)}></span>
           {/if}
@@ -64,7 +73,9 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 10px;
-    width: min(86vw, 560px);
+    /* leaves room for the evaluation bar beside it on a phone */
+    width: min(86vw, 560px, calc(100vw - 60px));
+    box-sizing: border-box;
     aspect-ratio: 1;
     background: var(--grid);
     padding: 10px;
@@ -113,6 +124,37 @@
   .cell:disabled { color: inherit; }
   .cell.x:disabled { color: var(--x); }
   .cell.o:disabled { color: var(--o); }
+  /* the analysis verdict on the last move, in its top right corner */
+  .verdict {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font: 800 10px/1 system-ui, sans-serif;
+    color: white;
+    box-shadow: 0 0 0 2px var(--cell);
+    pointer-events: auto;
+  }
+  /* a verdict that may still change: a ring pulses around it until Nova has finished thinking */
+  .verdict.refining { animation: refine 1s ease-in-out infinite; }
+  @keyframes refine { 50% { box-shadow: 0 0 0 2px var(--cell), 0 0 0 4px var(--accent); } }
+  /* while the verdict is worked out: a small dot where the badge will be, fading in and out */
+  .thinking {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: blink 1s ease-in-out infinite;
+  }
+  @keyframes blink { 50% { opacity: 0.15; transform: scale(0.7); } }
   .hint {
     position: absolute;
     inset: 30%;

@@ -1,8 +1,8 @@
 <script lang="ts">
-  // The opponent maker: start from a base (plain search, bob or frank) and tune it. Basic settings first, the rest under
-  // "Advanced".
+  // The opponent maker: pick a search method (Default, Bob AI, Frank AI), how long it searches (iterations or time) and
+  // how well it plays. The rest is under "Advanced".
   import { untrack } from 'svelte'
-  import { BASES, DEFAULTS, ICONS, type Opponent } from './opponents'
+  import { BASES, DEFAULTS, ICONS, MAX_ITERATIONS, MIN_ITERATIONS, formatCount, strengthAt, type Opponent } from './opponents'
 
   interface Props {
     opponent: Opponent
@@ -24,8 +24,21 @@
     dialog.showModal()
   })
 
+  // the iterations slider is logarithmic (100 to 75 million), in 1000 steps, snapped to two significant digits
+  const STEPS = 1000
+  const span = Math.log(MAX_ITERATIONS / MIN_ITERATIONS)
+  const toIterations = (step: number) => {
+    const raw = MIN_ITERATIONS * Math.exp((step / STEPS) * span)
+    const magnitude = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1)
+    return Math.min(MAX_ITERATIONS, Math.max(MIN_ITERATIONS, Math.round(raw / magnitude) * magnitude))
+  }
+  const toStep = (iterations: number) => Math.round((Math.log(iterations / MIN_ITERATIONS) / span) * STEPS)
+  let iterationStep = $state(untrack(() => toStep(draft.iterations)))
+  $effect(() => {
+    draft.iterations = toIterations(iterationStep)
+  })
+
   const usesNetwork = $derived(draft.base !== 'plain')
-  const threadLabel = $derived(draft.threads === 0 ? `all but one (${Math.max(1, cores - 1)})` : `${draft.threads}`)
 </script>
 
 <dialog bind:this={dialog} oncancel={oncancel} data-testid="maker">
@@ -40,22 +53,46 @@
           <button type="button" class={['icon', { on: draft.icon === icon }]} role="radio" aria-checked={draft.icon === icon} onclick={() => (draft.icon = icon)}>{icon}</button>
         {/each}
       </div>
-      <label>Based on
-        <select bind:value={draft.base}>
-          {#each BASES as b}<option value={b.base}>{b.label}</option>{/each}
-        </select>
+
+      <div class="group">
+        <span class="title">Search method</span>
+        <div class="methods" role="radiogroup" aria-label="Search method">
+          {#each BASES as b}
+            <label class={['method', { on: draft.base === b.base }]}>
+              <input type="radio" name="base" value={b.base} bind:group={draft.base} data-testid={`maker-base-${b.base}`} />
+              <span class="method-name">{b.label}</span>
+              <span class="strength" aria-label={`strength ${b.strength} of 3`}>
+                {#each [1, 2, 3] as n}<span class={['pip', { full: n <= b.strength }]}></span>{/each}
+              </span>
+            </label>
+          {/each}
+        </div>
         <small>{BASES.find((b) => b.base === draft.base)?.description}</small>
+      </div>
+
+      <div class="group">
+        <span class="title">Stop searching after</span>
+        <div class="row" role="radiogroup" aria-label="End condition">
+          <label class="radio"><input type="radio" name="end" value="iterations" bind:group={draft.endCondition} data-testid="maker-end-iterations" /> Iterations</label>
+          <label class="radio"><input type="radio" name="end" value="time" bind:group={draft.endCondition} data-testid="maker-end-time" /> Time</label>
+        </div>
+        {#if draft.endCondition === 'iterations'}
+          <label>{formatCount(draft.iterations)} iterations
+            <input type="range" min="0" max={STEPS} bind:value={iterationStep} data-testid="maker-iterations" />
+          </label>
+        {:else}
+          <label>{draft.thinkSeconds} s
+            <input type="range" min="0.5" max="60" step="0.5" bind:value={draft.thinkSeconds} data-testid="maker-think" />
+          </label>
+        {/if}
+      </div>
+
+      <label>Stupidity: {draft.stupidity}{draft.stupidity > 0 ? ` · wins about ${Math.round(strengthAt(draft.stupidity) * 20) * 5}% against full strength` : ''}
+        <input type="range" min="0" max="100" bind:value={draft.stupidity} data-testid="maker-stupidity" />
       </label>
-      <label>Think time: {draft.thinkSeconds} s
-        <input type="range" min="0.5" max="30" step="0.5" bind:value={draft.thinkSeconds} data-testid="maker-think" />
-      </label>
-      <label>Stupidity: {draft.stupidity}
-        <input type="range" min="0" max="100" bind:value={draft.stupidity} />
-        <small>0 plays its best move; higher values make it pick weaker moves more often, and above 75 it stops guarding against losses.</small>
-      </label>
-      <label>Threads: {threadLabel}
-        <input type="range" min="0" max={cores} bind:value={draft.threads} disabled={!isolated} />
-        <small>{isolated ? `How many of your ${cores} cores it uses; 0 means all but one.` : 'This page is not cross-origin isolated, so the engine runs on one thread.'}</small>
+      <label>Threads: {draft.threads === 0 ? 'Max' : draft.threads}
+        <input type="range" min="0" max={cores} bind:value={draft.threads} disabled={!isolated} data-testid="maker-threads" />
+        {#if !isolated}<small>This page is not cross-origin isolated, so the engine runs on one thread.</small>{/if}
       </label>
     </fieldset>
 
@@ -68,7 +105,7 @@
         </label>
         <label>Network guidance: {draft.policyC.toFixed(1)}
           <input type="range" min="0.5" max="8" step="0.1" bind:value={draft.policyC} disabled={!usesNetwork} />
-          <small>How strongly the policy network steers the search ({DEFAULTS.policyC} by default){usesNetwork ? '' : '; only with bob or frank'}.</small>
+          <small>How strongly the neural network steers the search ({DEFAULTS.policyC} by default){usesNetwork ? '' : '; only with Bob AI or Frank AI'}.</small>
         </label>
         <label>Playout tactics: {Math.round(draft.rolloutHeuristic * 100)}%
           <input type="range" min="0" max="1" step="0.05" bind:value={draft.rolloutHeuristic} />
@@ -78,7 +115,7 @@
           <input type="range" min="1" max="24" step="1" bind:value={draft.maxNodesMillions} />
           <small>The most positions the search keeps; when full it keeps searching within what it has.</small>
         </label>
-        <button type="button" class="link" onclick={() => (draft = { ...draft, ...DEFAULTS, thinkSeconds: draft.thinkSeconds, stupidity: draft.stupidity, threads: draft.threads })}>Reset advanced settings</button>
+        <button type="button" class="link" onclick={() => (draft = { ...draft, c: DEFAULTS.c, policyC: DEFAULTS.policyC, rolloutHeuristic: DEFAULTS.rolloutHeuristic, maxNodesMillions: DEFAULTS.maxNodesMillions })}>Reset advanced settings</button>
       </fieldset>
     </details>
 
@@ -105,20 +142,42 @@
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.55); }
   h2 { margin: 0 0 12px; font-size: 1.2rem; }
-  fieldset { border: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 12px; }
+  fieldset { border: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 14px; }
   legend { font-weight: 700; margin-bottom: 8px; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+  .group { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+  .title { font-size: 0.9rem; }
+  .row { display: flex; gap: 16px; }
+  .radio { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
   small { opacity: 0.65; font-size: 0.78rem; }
   details { margin-bottom: 12px; }
   summary { font-weight: 700; cursor: pointer; margin-bottom: 12px; }
-  input:not([type=range]), select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--cell); color: var(--text); }
+  input:not([type=range]):not([type=radio]) { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--cell); color: var(--text); }
+  .methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .method {
+    position: relative;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 4px;
+    border: 2px solid var(--line);
+    border-radius: 8px;
+    background: var(--cell);
+    cursor: pointer;
+  }
+  .method.on { border-color: var(--accent); background: var(--cell-open); }
+  .method input { position: absolute; opacity: 0; pointer-events: none; }
+  .method-name { font-weight: 600; }
+  /* the strength bars: Default one, Bob AI two, Frank AI three */
+  .strength { display: flex; gap: 3px; }
+  .pip { width: 14px; height: 6px; border-radius: 3px; background: var(--line); }
+  .pip.full { background: var(--accent); }
+  .icons { display: flex; flex-wrap: wrap; gap: 4px; }
+  .icon { font-size: 1.3rem; padding: 2px 6px; border: 2px solid transparent; background: none; }
+  .icon.on { border-color: var(--accent); }
   .actions { display: flex; gap: 8px; align-items: center; }
   .spacer { flex: 1; }
   button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--cell); color: var(--text); cursor: pointer; }
   .primary { background: var(--accent); border-color: var(--accent); color: white; }
   .danger { color: var(--x); }
-  .icons { display: flex; flex-wrap: wrap; gap: 4px; }
-  .icon { font-size: 1.3rem; padding: 2px 6px; border: 2px solid transparent; background: none; }
-  .icon.on { border-color: var(--accent); }
   .link { align-self: flex-start; border: none; background: none; padding: 0; color: var(--accent); font-size: 0.85rem; }
 </style>

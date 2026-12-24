@@ -36,6 +36,9 @@ pub struct Engine {
     active: Arc<AtomicUsize>,
     max_iterations: Option<u64>,
     rng: Rng,
+    /// what the current search was made with, and whether it continues the one before
+    last_signature: String,
+    reused: bool,
 }
 
 impl Default for Engine {
@@ -48,7 +51,7 @@ impl Default for Engine {
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Engine {
-        Engine { policy: None, value: None, search: None, local: None, active: Arc::new(AtomicUsize::new(0)), max_iterations: None, rng: Rng::new(1) }
+        Engine { policy: None, value: None, search: None, local: None, active: Arc::new(AtomicUsize::new(0)), max_iterations: None, rng: Rng::new(1), last_signature: String::new(), reused: false }
     }
 
     /// true if this build searches with shared-memory threads
@@ -70,7 +73,9 @@ impl Engine {
         Ok(())
     }
 
-    /// starts searching the position of `request` (see the module docs). Any previous search is stopped first.
+    /// starts searching the position of `request` (see the module docs). Any previous search is stopped first. If the
+    /// previous search has finished, used the same settings and networks, and the position follows from it within two
+    /// moves, it is continued (tree reuse: what it found below this position is kept, the rest trimmed).
     pub fn start(&mut self, request: &str, threads: usize) -> Result<(), JsError> {
         self.stop();
         let request: Value = serde_json::from_str(request).map_err(|e| JsError::new(&format!("not JSON: {e}")))?;
@@ -78,11 +83,37 @@ impl Engine {
         let config = uttt_cli::search_config(&request).map_err(|e| JsError::new(&e))?;
         self.max_iterations = uttt_cli::opt_u64(&request, "iterations").map_err(|e| JsError::new(&e))?;
         self.rng = Rng::new(config.seed ^ 0xC0FFEE);
-        let search = Arc::new(Search::new(board, config, self.policy.clone(), self.value.clone()).map_err(|e| JsError::new(&e.to_string()))?);
+        let signature = self.signature(&config);
+        self.reused = false;
+        let mut search = None;
+        if let Some(mut previous) = self.search.take() {
+            // reusable only once every search thread has let go of it
+            if self.active.load(SeqCst) == 0 && self.last_signature == signature {
+                if let Some(previous) = Arc::get_mut(&mut previous) {
+                    if previous.advance_to(&board) && uttt_mcts::has_room(previous) {
+                        self.reused = true;
+                    }
+                }
+            }
+            if self.reused {
+                search = Some(previous);
+            }
+        }
+        let search = match search {
+            Some(search) => search,
+            None => Arc::new(Search::new(board, config, self.policy.clone(), self.value.clone()).map_err(|e| JsError::new(&e.to_string()))?),
+        };
+        self.last_signature = signature;
         self.local = Some(search.worker());
         self.search = Some(search.clone());
         self.spawn(search, threads);
         Ok(())
+    }
+
+    /// the settings and networks a search was made with (the seed left out): a search is only reused for the same ones
+    fn signature(&self, config: &uttt_mcts::SearchConfig) -> String {
+        let id = |n: &Option<Arc<Network>>| n.as_ref().map(|n| Arc::as_ptr(n) as usize);
+        format!("{:?}|{:?}|{:?}", uttt_mcts::SearchConfig { seed: 0, ..config.clone() }, id(&self.policy), id(&self.value))
     }
 
     #[cfg(feature = "threads")]
@@ -93,6 +124,9 @@ impl Engine {
             rayon::spawn(move || {
                 let mut worker = search.worker();
                 search.run_worker(&mut worker, max);
+                // let go of the search before saying so, or the next start could find it still shared and not reuse it
+                drop(worker);
+                drop(search);
                 active.fetch_sub(1, SeqCst);
             });
         }
@@ -128,6 +162,7 @@ impl Engine {
             Some(search) => {
                 let mut stats = uttt_cli::stats_json(&search.stats());
                 stats["settled"] = json!(search.is_settled());
+                stats["reused"] = json!(self.reused);
                 stats.to_string()
             }
             None => "null".into(),
@@ -315,6 +350,27 @@ mod tests {
             assert!(game.play(u32::from(legal[rng.below(legal.len())])));
         }
         assert!(game.legal().is_empty());
+    }
+
+    #[test]
+    fn the_next_search_continues_the_last_when_the_game_goes_on() {
+        let mut engine = Engine::new();
+        engine.start(r#"{"moves": [], "iterations": 20000, "seed": 1}"#, 1).unwrap_or_else(|_| panic!("start"));
+        while engine.step(5000) {}
+        let first: Value = serde_json::from_str(&engine.stats()).unwrap();
+        assert_eq!(first["reused"], false);
+        let (mine, reply) = (first["pv"][0].as_u64().unwrap(), first["pv"][1].as_u64().unwrap());
+        engine.start(&format!(r#"{{"moves": [{mine}, {reply}], "iterations": 3000, "seed": 2}}"#), 1).unwrap_or_else(|_| panic!("start"));
+        while engine.step(1000) {}
+        let second: Value = serde_json::from_str(&engine.stats()).unwrap();
+        assert_eq!(second["reused"], true, "{second}");
+        assert_eq!(second["iterations"], 3000);
+        let visits: u64 = second["children"].as_array().unwrap().iter().map(|c| c["visits"].as_u64().unwrap()).sum();
+        assert!(visits > 3000, "the visits found before are kept ({visits})");
+        // other settings: a fresh search
+        engine.start(&format!(r#"{{"moves": [{mine}, {reply}], "iterations": 100, "stupidity": 20}}"#), 1).unwrap_or_else(|_| panic!("start"));
+        let third: Value = serde_json::from_str(&engine.stats()).unwrap();
+        assert_eq!(third["reused"], false);
     }
 
     #[test]

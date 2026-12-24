@@ -34,7 +34,8 @@ fn play(moves: &[MoveStat], stupidity: u32, times: usize) -> HashMap<usize, usiz
 }
 
 fn ordinary_position() -> Vec<MoveStat> {
-    vec![stat(BEST, 1000, 0.8, false, false), stat(CLOSE, 600, 0.7, false, false), stat(BAD, 200, 0.2, false, false), stat(LOST, 50, -1.0, false, true)]
+    // CLOSE is 0.05 below the best: inside the margin from about stupidity 20 on (the calibrated margin is 0.096 at 50)
+    vec![stat(BEST, 1000, 0.8, false, false), stat(CLOSE, 600, 0.75, false, false), stat(BAD, 200, 0.2, false, false), stat(LOST, 50, -1.0, false, true)]
 }
 
 #[test]
@@ -53,9 +54,16 @@ fn a_proven_loss_is_never_played_while_another_move_exists() {
 }
 
 #[test]
-fn when_every_move_loses_it_still_plays_something() {
+fn when_every_move_loses_it_leaves_the_choice_to_the_full_strength_search() {
+    // below the guard: no random pick among losses; the caller plays its best move, the one that resists longest
     let moves = [stat(LOST, 10, -1.0, false, true), stat(BAD, 10, -1.0, false, true)];
-    assert!(choose(&moves, 50, &mut Rng::new(1)).is_some());
+    assert_eq!(choose(&moves, 50, &mut Rng::new(1)), None);
+    // and a searching bot in a lost position still moves
+    let mut board = force_o_so_x_wins();
+    board.play(mv(FORCING_MOVE));
+    let search = single_threaded(board, SearchConfig { stupidity: 50, ..plain(3) }, 200_000);
+    assert_eq!(search.stats().proven, Some(-1));
+    assert_eq!(search.choose_move(&mut Rng::new(4)), search.best_move());
 }
 
 #[test]
@@ -65,7 +73,7 @@ fn no_moves_no_answer() {
 
 #[test]
 fn a_move_outside_the_margin_is_never_chosen_but_one_inside_sometimes_is() {
-    // at 50 the margin is 0.25: 0.7 is within it of 0.8, 0.2 is not
+    // at 50 the margin is about 0.1: 0.75 is within it of 0.8, 0.2 is not
     let counts = play(&ordinary_position(), 50, 5000);
     assert!(!counts.contains_key(&BAD), "{counts:?}");
     assert!(counts.get(&CLOSE).copied().unwrap_or(0) > 0, "{counts:?}");

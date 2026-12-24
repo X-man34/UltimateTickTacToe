@@ -136,6 +136,8 @@ def main():
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--q-weight", type=float, default=0.5,
                     help="value target = (1 - w) * game result + w * the search's value of the position")
+    ap.add_argument("--hidden", default="256", help="policy network hidden layer sizes, comma separated (e.g. 512,256)")
+    ap.add_argument("--conv", type=int, default=16, help="policy network convolution channels; 0 = no convolution (a plain MLP)")
     ap.add_argument("--with-value", action="store_true",
                     help="also train the value network (off by default: only the policy network has been shown to help)")
     args = ap.parse_args()
@@ -170,7 +172,9 @@ def main():
 
     mask = playable_mask(x[is_val])
     uniform = float(np.mean(np.log(mask.sum(1).clip(1))))
-    pnet = model.policy_net()
+    hidden = [int(h) for h in args.hidden.split(",") if h.strip()]
+    pnet = model.policy_net(hidden, args.conv)
+    print(f"policy network: convolution {args.conv or 'none'}, hidden {hidden}, {sum(p.numel() for p in pnet.parameters()):,} weights")
     score, epoch = fit(pnet, policy_loss, policy_metric, (x[~is_val], p[~is_val]), (x[is_val], p[is_val]), args, device, rng, "policy")
     with torch.no_grad():
         logits = pnet(torch.from_numpy(x[is_val]).to(device)).cpu().numpy()

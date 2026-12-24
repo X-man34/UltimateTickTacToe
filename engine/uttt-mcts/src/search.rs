@@ -6,7 +6,7 @@ use std::sync::Arc;
 use uttt_core::{Board, Move, Outcome, CELLS, INPUT_SIZE};
 use uttt_nn::{Network, Scratch};
 
-use crate::arena::{Arena, Node, EXPANDED, EXPANDING, SCALE, UNEXPANDED};
+use crate::arena::{Arena, Node, EXPANDED, EXPANDING, PRIORS_COMPUTING, PRIORS_DONE, PRIORS_PENDING, SCALE, UNEXPANDED};
 use crate::rollout::rollout;
 use crate::stupidity::{self, MoveStat};
 use crate::Rng;
@@ -14,7 +14,6 @@ use crate::Rng;
 /// how strongly a settled outcome outweighs an estimated one during selection: big enough to beat any average plus
 /// exploration bonus, finite so that a node all of whose children are lost still picks one
 const PROVEN_SCORE_WEIGHT: f64 = 1e6;
-const ROOT: u32 = 0;
 
 /// The knobs of a search. The defaults are the Java engine's.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,11 +30,15 @@ pub struct SearchConfig {
     pub stupidity: u32,
     /// where the search threads' random numbers come from; one thread and a fixed seed make a search reproducible
     pub seed: u64,
+    /// with a policy network: a node's children start on equal priors and the network is asked only once the node has
+    /// this many visits (0: at once, when the node is expanded). Most expanded nodes are hardly visited, so a delay saves
+    /// most network calls; the root always gets its priors at once.
+    pub prior_delay: u32,
 }
 
 impl Default for SearchConfig {
     fn default() -> Self {
-        SearchConfig { c: 1.4, policy_c: 2.5, rollout_heuristic: 0.9, max_nodes: 1 << 24, stupidity: 0, seed: 0x5EED }
+        SearchConfig { c: 1.4, policy_c: 2.5, rollout_heuristic: 0.9, max_nodes: 1 << 24, stupidity: 0, seed: 0x5EED, prior_delay: 32 }
     }
 }
 
@@ -122,6 +125,8 @@ impl Worker {
 /// end the search with [`Search::stop`].
 pub struct Search {
     arena: Arena,
+    /// the node of the position being searched; it moves down the tree when the search is reused for a later position
+    root: u32,
     root_board: Board,
     config: SearchConfig,
     policy: Option<Arc<Network>>,
@@ -156,9 +161,9 @@ impl Search {
         }
         let arena = Arena::new(config.max_nodes.max(CELLS + 1));
         let root = arena.alloc(1).expect("room for the root");
-        debug_assert_eq!(root, ROOT);
         let search = Search {
             arena,
+            root,
             root_board: board,
             config,
             policy,
@@ -169,9 +174,9 @@ impl Search {
             workers_made: AtomicU64::new(0),
         };
         let mut worker = search.worker();
-        search.arena.get(ROOT).state.store(EXPANDING, Relaxed);
-        assert!(search.expand(ROOT, &board, &mut worker), "room for the root's children");
-        search.update_proof(ROOT);
+        search.arena.get(root).state.store(EXPANDING, Relaxed);
+        assert!(search.expand(root, &board, &mut worker, true), "room for the root's children");
+        search.update_proof(root);
         Ok(search)
     }
 
@@ -197,7 +202,100 @@ impl Search {
 
     /// true once the outcome of the root is proved; more iterations cannot change anything then
     pub fn is_settled(&self) -> bool {
-        self.arena.get(ROOT).proven().is_some()
+        self.arena.get(self.root).proven().is_some()
+    }
+
+    /// reuses this search for `target`, a position one or two moves after the one searched: the node of that position
+    /// becomes the root, with everything the search found below it. Returns false (and changes nothing) if `target` is not
+    /// in the tree that close to the root, or the game is over; the caller then starts a new search.
+    ///
+    /// The iteration count and depth start again from 0, so an iteration limit counts new work; visits and proofs carry
+    /// over. Once the node pool is half full the tree is trimmed to the new root's subtree ([`Search::compact`]): what is no
+    /// longer reachable gives its memory back.
+    pub fn advance_to(&mut self, target: &Board) -> bool {
+        if target.is_over() {
+            return false;
+        }
+        if *target == self.root_board {
+            self.reset_counters();
+            return true;
+        }
+        let mut frontier = vec![(self.root, self.root_board)];
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for (index, board) in frontier {
+                for child in self.children(index) {
+                    let mut after = board;
+                    after.play(Move::new(self.arena.get(child).mv.load(Relaxed) as usize));
+                    if after == *target {
+                        return self.reroot(child, after);
+                    }
+                    next.push((child, after));
+                }
+            }
+            frontier = next;
+        }
+        false
+    }
+
+    fn reroot(&mut self, index: u32, board: Board) -> bool {
+        let node = self.arena.get(index);
+        if node.state.load(Acquire) != EXPANDED {
+            // a position the search reached but never expanded: expand it now, as a new search expands its root
+            if node.state.compare_exchange(UNEXPANDED, EXPANDING, Acquire, Relaxed).is_err() {
+                return false;
+            }
+            let mut worker = self.worker();
+            if !self.expand(index, &board, &mut worker, true) {
+                return false; // the node pool is full
+            }
+            self.update_proof(index);
+        } else if node.priors.compare_exchange(PRIORS_PENDING, PRIORS_COMPUTING, AcqRel, Relaxed).is_ok() {
+            // the new root gets its priors at once, whatever the delay
+            let mut worker = self.worker();
+            self.compute_priors(index, &board, &mut worker);
+        }
+        self.root = index;
+        self.root_board = board;
+        // trim once the dead branches start to matter: the move itself stays instant, and the pool never fills past half
+        // with positions that can no longer be reached
+        if self.arena.used() > self.arena.capacity() / 2 {
+            self.compact();
+        }
+        self.reset_counters();
+        true
+    }
+
+    /// trims the tree to the root's subtree: copies it into a fresh node pool (children stay side by side) and drops the old
+    /// one, so the positions no longer reachable from the root give their memory back. Costs time in proportion to what is
+    /// kept (about 50 ms per million nodes natively); [`Search::advance_to`] calls it once the pool is half full.
+    pub fn compact(&mut self) {
+        let fresh = Arena::new(self.arena.capacity());
+        let new_root = fresh.alloc(1).expect("room for the root");
+        fresh.get(new_root).copy_from(self.arena.get(self.root));
+        let mut queue = std::collections::VecDeque::from([(self.root, new_root)]);
+        while let Some((old, new)) = queue.pop_front() {
+            let (old_node, new_node) = (self.arena.get(old), fresh.get(new));
+            if new_node.state.load(Relaxed) != EXPANDED {
+                continue;
+            }
+            let count = u32::from(old_node.child_count.load(Relaxed));
+            let first_old = old_node.first_child.load(Relaxed);
+            let first_new = fresh.alloc(count).expect("the subtree fits: it came from a pool of the same size");
+            for i in 0..count {
+                fresh.get(first_new + i).copy_from(self.arena.get(first_old + i));
+                queue.push_back((first_old + i, first_new + i));
+            }
+            new_node.first_child.store(first_new, Relaxed);
+        }
+        self.arena = fresh;
+        self.root = new_root;
+    }
+
+    fn reset_counters(&mut self) {
+        self.iterations.store(0, Relaxed);
+        self.max_depth.store(0, Relaxed);
+        self.stop.store(false, Relaxed);
     }
 
     pub fn iterations(&self) -> u64 {
@@ -259,12 +357,20 @@ impl Search {
     pub fn iterate(&self, w: &mut Worker) {
         w.path.clear();
         let mut board = self.root_board;
-        let mut index = ROOT;
+        let mut index = self.root;
         self.enter(index, &mut w.path);
         loop {
             let node = self.arena.get(index);
             if node.state.load(Acquire) != EXPANDED || node.child_count.load(Relaxed) == 0 {
                 break;
+            }
+            if self.policy.is_some()
+                && node.priors.load(Relaxed) == PRIORS_PENDING
+                && node.visits.load(Relaxed) >= self.config.prior_delay
+                && node.priors.compare_exchange(PRIORS_PENDING, PRIORS_COMPUTING, AcqRel, Relaxed).is_ok()
+            {
+                // the node has proven worth a network call: its children get their real priors now
+                self.compute_priors(index, &board, w);
             }
             index = self.select(node);
             self.enter(index, &mut w.path);
@@ -287,7 +393,7 @@ impl Search {
         } else {
             if leaf.state.load(Relaxed) == UNEXPANDED
                 && leaf.state.compare_exchange(UNEXPANDED, EXPANDING, Acquire, Relaxed).is_ok()
-                && self.expand(index, &board, w)
+                && self.expand(index, &board, w, false)
                 && self.update_proof(index)
             {
                 // expanding settled this node (a child wins on the spot, or every move is settled): tell the ancestors
@@ -360,27 +466,18 @@ impl Search {
     /// creates the children of a node whose state this thread moved to EXPANDING. Children that end the game are created
     /// settled. With a policy network every child gets its prior (one network call per expansion). Returns false (and
     /// leaves the node unexpanded) when the node pool is full.
-    fn expand(&self, index: u32, board: &Board, w: &mut Worker) -> bool {
+    fn expand(&self, index: u32, board: &Board, w: &mut Worker, eager_priors: bool) -> bool {
         let node = self.arena.get(index);
         let moves = board.legal_moves();
         let Some(first) = self.arena.alloc(moves.len() as u32) else {
             node.state.store(UNEXPANDED, Release);
             return false;
         };
-        let mut priors = [0.0f32; CELLS];
-        if let (Some(policy), Some(scratch)) = (&self.policy, w.policy_scratch.as_mut()) {
-            board.encode_into(&mut w.encoded);
-            let out = policy.forward(&w.encoded, scratch);
-            let sum: f32 = moves.iter().map(|m| out[m.cell()].max(0.0)).sum();
-            for (i, m) in moves.iter().enumerate() {
-                // a uniform prior if the network gave nothing usable, so the search still works
-                priors[i] = if sum > 0.0 { out[m.cell()].max(0.0) / sum } else { 1.0 / moves.len() as f32 };
-            }
-        }
+        let uniform = (1.0 / moves.len() as f32).to_bits();
         for (i, &m) in moves.iter().enumerate() {
             let child = self.arena.get(first + i as u32);
             child.mv.store(m.cell() as u8, Relaxed);
-            child.prior.store(priors[i].to_bits(), Relaxed);
+            child.prior.store(uniform, Relaxed);
             let mut after = *board;
             after.play(m);
             if after.is_over() {
@@ -389,8 +486,36 @@ impl Search {
         }
         node.first_child.store(first, Relaxed);
         node.child_count.store(moves.len() as u8, Relaxed);
+        if self.policy.is_some() && (eager_priors || self.config.prior_delay == 0) {
+            node.priors.store(PRIORS_COMPUTING, Relaxed);
+            self.compute_priors_of(first, &moves, board, w);
+            node.priors.store(PRIORS_DONE, Release);
+        }
         node.state.store(EXPANDED, Release);
         true
+    }
+
+    /// asks the policy network about the position of an expanded node and gives its children their priors (the node's
+    /// priors state must be PRIORS_COMPUTING, claimed by this thread)
+    fn compute_priors(&self, index: u32, board: &Board, w: &mut Worker) {
+        let node = self.arena.get(index);
+        let moves = board.legal_moves();
+        debug_assert_eq!(usize::from(node.child_count.load(Relaxed)), moves.len());
+        self.compute_priors_of(node.first_child.load(Relaxed), &moves, board, w);
+        node.priors.store(PRIORS_DONE, Release);
+    }
+
+    /// the network's probabilities for the moves, renormalised over them, stored on the children starting at `first`
+    fn compute_priors_of(&self, first: u32, moves: &uttt_core::MoveList, board: &Board, w: &mut Worker) {
+        let (Some(policy), Some(scratch)) = (&self.policy, w.policy_scratch.as_mut()) else { return };
+        board.encode_into(&mut w.encoded);
+        let out = policy.forward(&w.encoded, scratch);
+        let sum: f32 = moves.iter().map(|m| out[m.cell()].max(0.0)).sum();
+        for (i, m) in moves.iter().enumerate() {
+            // a uniform prior if the network gave nothing usable, so the search still works
+            let prior = if sum > 0.0 { out[m.cell()].max(0.0) / sum } else { 1.0 / moves.len() as f32 };
+            self.arena.get(first + i as u32).prior.store(prior.to_bits(), Relaxed);
+        }
     }
 
     /// settles a node from its children if they allow it (the MCTS-solver rule): a child lost for its mover makes this a
@@ -460,7 +585,7 @@ impl Search {
     /// the move the search likes best: a proved win if there is one, otherwise the most visited move (by proved value
     /// first once the whole position is settled, since the search stops early then and visits say little)
     pub fn best_move(&self) -> Move {
-        let children = self.children(ROOT);
+        let children = self.children(self.root);
         let mv = |i: u32| Move::new(self.arena.get(i).mv.load(Relaxed) as usize);
         if let Some(win) = children.clone().find(|&i| self.arena.get(i).proven() == Some(-1)) {
             return mv(win);
@@ -492,7 +617,7 @@ impl Search {
     pub fn choose_move(&self, rng: &mut Rng) -> Move {
         if self.config.stupidity > 0 {
             let stats: Vec<MoveStat> = self
-                .children(ROOT)
+                .children(self.root)
                 .map(|i| {
                     let child = self.arena.get(i);
                     let visits = child.visits.load(Relaxed);
@@ -518,10 +643,10 @@ impl Search {
     }
 
     pub fn stats(&self) -> SearchStats {
-        let root = self.arena.get(ROOT);
+        let root = self.arena.get(self.root);
         let root_visits = root.visits.load(Relaxed);
         let children = self
-            .children(ROOT)
+            .children(self.root)
             .map(|i| {
                 let child = self.arena.get(i);
                 let visits = child.visits.load(Relaxed);
@@ -550,7 +675,7 @@ impl Search {
 
     fn principal_variation(&self) -> Vec<Move> {
         let mut line = Vec::new();
-        let mut index = ROOT;
+        let mut index = self.root;
         while line.len() < 40 {
             let children = self.children(index);
             if children.is_empty() {
@@ -587,7 +712,7 @@ mod tests {
     /// walks the whole tree and checks what must hold once no iteration is in flight. `exact_visits` (single threaded
     /// searches only): a node's visits are its own first playout plus the visits of its children.
     pub(crate) fn check_tree(search: &Search, exact_visits: bool) {
-        let mut stack = vec![(ROOT, search.root_board)];
+        let mut stack = vec![(search.root, search.root_board)];
         let mut checked = 0;
         while let Some((index, board)) = stack.pop() {
             let node = search.arena.get(index);
@@ -612,7 +737,7 @@ mod tests {
             let child_visits: u32 = children.clone().map(|i| search.arena.get(i).visits.load(Relaxed)).sum();
             assert!(visits >= child_visits, "{visits} visits but children have {child_visits}\n{board:?}");
             if exact_visits && node.proven().is_none() {
-                let own = if index == ROOT { 0 } else { 1 };
+                let own = if index == search.root { 0 } else { 1 };
                 assert_eq!(visits, child_visits + own, "\n{board:?}");
             }
             // the solver is complete: a node is settled exactly when its children say so
@@ -676,6 +801,142 @@ mod tests {
             settled += usize::from(s.is_settled());
         }
         assert!(settled > 0, "some late positions should be proved");
+    }
+
+    /// the nodes of a subtree: the node, its children, theirs...
+    fn count_subtree(search: &Search, index: u32) -> usize {
+        1 + search.children(index).map(|c| count_subtree(search, c)).sum::<usize>()
+    }
+
+    fn visits_of(search: &Search, index: u32) -> u32 {
+        search.arena.get(index).visits.load(Relaxed)
+    }
+
+    #[test]
+    fn advancing_one_move_keeps_the_subtree_and_restarts_the_count() {
+        let mut s = search(Board::new(), 20);
+        let mut w = s.worker();
+        s.run_worker(&mut w, Some(20_000));
+        let best = s.best_move();
+        let best_child = s.children(s.root).find(|&i| Move::new(s.arena.get(i).mv.load(Relaxed) as usize) == best).unwrap();
+        let carried = visits_of(&s, best_child);
+        // what the search knew about the replies, to compare after the move
+        let replies: Vec<(u8, u32, i64, u8)> = s
+            .children(best_child)
+            .map(|i| {
+                let n = s.arena.get(i);
+                (n.mv.load(Relaxed), n.visits.load(Relaxed), n.score.load(Relaxed), n.proven.load(Relaxed))
+            })
+            .collect();
+        let subtree = count_subtree(&s, best_child);
+        let before = s.stats().nodes;
+        let mut next = Board::new();
+        next.play(best);
+        assert!(s.advance_to(&next));
+        assert_eq!(*s.board(), next);
+        s.compact();
+        let kept: Vec<(u8, u32, i64, u8)> = s
+            .children(s.root)
+            .map(|i| {
+                let n = s.arena.get(i);
+                (n.mv.load(Relaxed), n.visits.load(Relaxed), n.score.load(Relaxed), n.proven.load(Relaxed))
+            })
+            .collect();
+        assert_eq!(kept, replies, "the subtree is copied exactly");
+        assert_eq!(s.stats().nodes, subtree, "the pool holds exactly the live subtree");
+        assert!(subtree < before, "the rest of the tree was trimmed ({subtree} of {before} nodes kept)");
+        assert_eq!(s.iterations(), 0, "an iteration limit counts new work");
+        assert_eq!(s.stats().root_visits, carried, "the visits below the move carry over");
+        let mut w = s.worker();
+        s.run_worker(&mut w, Some(5_000));
+        assert_eq!(s.iterations(), 5_000);
+        assert_eq!(s.stats().root_visits, carried + 5_000);
+        check_tree(&s, false);
+        assert!(next.is_legal(s.best_move()));
+    }
+
+    #[test]
+    fn advancing_two_moves_finds_the_reply_in_the_tree() {
+        let mut s = search(Board::new(), 21);
+        let mut w = s.worker();
+        s.run_worker(&mut w, Some(30_000));
+        let line = s.stats().principal_variation;
+        let mut target = Board::new();
+        target.play(line[0]);
+        target.play(line[1]);
+        assert!(s.advance_to(&target));
+        assert!(s.stats().root_visits > 0);
+        assert_eq!(*s.board(), target);
+        check_tree(&s, false);
+    }
+
+    #[test]
+    fn positions_not_near_the_root_are_refused_and_change_nothing() {
+        let mut s = search(Board::new(), 22);
+        let mut w = s.worker();
+        s.run_worker(&mut w, Some(2_000));
+        let before = s.stats().children;
+        let three_on = Board::from_moves(&[Move::new(40), Move::new(36), Move::new(0)]).unwrap();
+        assert!(!s.advance_to(&three_on), "three moves on is too far");
+        let four_on = Board::from_moves(&[Move::new(40), Move::new(36), Move::new(4), Move::new(37)]).unwrap();
+        assert!(!s.advance_to(&four_on));
+        assert_eq!(s.stats().children, before, "a refused position changes nothing");
+        assert!(s.advance_to(&Board::new()), "the position already searched is fine");
+        assert_eq!(s.stats().children, before);
+        let mut over = Board::new();
+        for m in [3, 27, 4, 36, 5] {
+            over.play(Move::new(m));
+        }
+        assert!(!over.is_over() && !s.advance_to(&over), "five moves on is too far as well");
+    }
+
+    #[test]
+    fn a_position_never_expanded_is_expanded_when_it_becomes_the_root() {
+        let mut s = search(Board::new(), 23);
+        let mut w = s.worker();
+        s.run_worker(&mut w, Some(200)); // far fewer iterations than moves: most replies are never expanded
+        let unexpanded = s.children(s.root).find(|&i| s.arena.get(i).state.load(Relaxed) != EXPANDED).expect("an unexpanded child");
+        let mut target = Board::new();
+        target.play(Move::new(s.arena.get(unexpanded).mv.load(Relaxed) as usize));
+        assert!(s.advance_to(&target));
+        assert_eq!(s.stats().children.len(), target.legal_moves().len());
+        let mut w = s.worker();
+        s.run_worker(&mut w, Some(1_000));
+        check_tree(&s, false);
+    }
+
+    #[test]
+    fn a_whole_game_played_by_reusing_one_search_stays_consistent() {
+        let mut board = Board::new();
+        // a small pool (one chunk, 65,536 nodes), so the game has to trim it again and again
+        let mut s = Search::new(board, SearchConfig { seed: 24, max_nodes: 1, ..SearchConfig::default() }, None, None).unwrap();
+        let capacity = s.stats().node_capacity;
+        let mut trims = 0;
+        let mut reused = 0;
+        while !board.is_over() {
+            let mut w = s.worker();
+            s.run_worker(&mut w, Some(3_000));
+            check_tree(&s, false);
+            let m = s.choose_move(&mut Rng::new(board.legal_moves().len() as u64));
+            board.play(m);
+            if board.is_over() {
+                break;
+            }
+            let used_before = s.stats().nodes;
+            if s.advance_to(&board) {
+                reused += 1;
+                let used = s.stats().nodes;
+                if used < used_before {
+                    trims += 1;
+                    assert_eq!(used, count_subtree(&s, s.root), "a trimmed pool holds exactly the live tree");
+                }
+                assert!(used <= capacity, "{used} of {capacity}");
+            } else {
+                s = Search::new(board, SearchConfig { seed: 25, max_nodes: 1, ..SearchConfig::default() }, None, None).unwrap();
+            }
+        }
+        assert!(reused > 10, "most moves should reuse the tree ({reused})");
+        assert!(trims > 0, "the small pool must have been trimmed along the way");
     }
 
     #[test]

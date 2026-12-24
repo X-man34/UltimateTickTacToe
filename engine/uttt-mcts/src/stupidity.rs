@@ -15,15 +15,18 @@ use uttt_core::Move;
 use crate::Rng;
 
 /// above this slider position (0 to 1) the bot no longer takes proven wins and avoids proven losses
-pub const GUARD_LIMIT: f64 = 0.75;
+pub const GUARD_LIMIT: f64 = 0.8;
 /// the largest margin, in value (-1 to 1), a move can be worse than the best one and still be played, at the top
-pub const MAX_MARGIN: f64 = 0.5;
+pub const MAX_MARGIN: f64 = 0.175;
 pub const MIN_TEMPERATURE: f64 = 0.02;
-pub const MAX_TEMPERATURE: f64 = 0.52;
+pub const MAX_TEMPERATURE: f64 = 0.195;
 /// the chance of a completely random move at the very top (it rises from 0 at [`GUARD_LIMIT`])
 pub const MAX_RANDOM_MOVE_CHANCE: f64 = 0.6;
 /// a move needs at least this share of the visits of the most visited move to be eligible
 pub const MIN_VISIT_SHARE: f64 = 0.05;
+/// where the margin and the temperature start as soon as the slider leaves 0 (a share of their range): margins too small to
+/// matter would leave the first notches doing nothing
+pub const HEAD_START: f64 = 0.1;
 
 /// What the search knows about one move.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +47,8 @@ pub fn choose(moves: &[MoveStat], stupidity: u32, rng: &mut Rng) -> Option<Move>
     }
     let s = f64::from(stupidity.min(100)) / 100.0;
     if s > GUARD_LIMIT {
-        let random_chance = (s - GUARD_LIMIT) / (1.0 - GUARD_LIMIT) * MAX_RANDOM_MOVE_CHANCE;
+        // squared, so random moves creep in instead of taking over at once
+        let random_chance = ((s - GUARD_LIMIT) / (1.0 - GUARD_LIMIT)).powi(2) * MAX_RANDOM_MOVE_CHANCE;
         if rng.unit() < random_chance {
             return Some(moves[rng.below(moves.len())].mv);
         }
@@ -55,14 +59,18 @@ pub fn choose(moves: &[MoveStat], stupidity: u32, rng: &mut Rng) -> Option<Move>
             return Some(win.mv);
         }
     }
-    let mut candidates: Vec<&MoveStat> = moves.iter().filter(|m| s > GUARD_LIMIT || !m.proven_loss).collect();
+    let candidates: Vec<&MoveStat> = moves.iter().filter(|m| s > GUARD_LIMIT || !m.proven_loss).collect();
     if candidates.is_empty() {
-        candidates = moves.iter().collect(); // every move loses, so none is worse than another to avoid
+        // every move loses by force: play like the full-strength bot, which resists longest, instead of picking a loss at
+        // random (that handed over wins in one where a slower loss was on the board)
+        return None;
     }
     let best_value = candidates.iter().map(|m| m.value).fold(f64::NEG_INFINITY, f64::max);
     let most_visits = candidates.iter().map(|m| m.visits).max().unwrap_or(0);
-    let margin = s * MAX_MARGIN;
-    let temperature = MIN_TEMPERATURE + s * (MAX_TEMPERATURE - MIN_TEMPERATURE);
+    // linear in the slider, with a head start (calibrated: see tools/calibrate_stupidity.sh)
+    let shaped = if s > 0.0 { HEAD_START + (1.0 - HEAD_START) * s } else { 0.0 };
+    let margin = shaped * MAX_MARGIN;
+    let temperature = MIN_TEMPERATURE + shaped * (MAX_TEMPERATURE - MIN_TEMPERATURE);
     let min_visits = (MIN_VISIT_SHARE * f64::from(most_visits)).max(1.0);
     let eligible: Vec<(&MoveStat, f64)> = candidates
         .into_iter()

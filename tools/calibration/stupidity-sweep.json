@@ -1,0 +1,89 @@
+{
+ "note": "Stupidity sweep: plain search, 20k iterations a move, every stupidity level against the same bot at 0. Run by tools/calibrate_stupidity.sh.",
+ "presets": [
+  {
+   "id": "full",
+   "name": "full strength",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 0
+  },
+  {
+   "id": "s0",
+   "name": "stupidity 0",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 0
+  },
+  {
+   "id": "s10",
+   "name": "stupidity 10",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 10
+  },
+  {
+   "id": "s20",
+   "name": "stupidity 20",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 20
+  },
+  {
+   "id": "s30",
+   "name": "stupidity 30",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 30
+  },
+  {
+   "id": "s40",
+   "name": "stupidity 40",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 40
+  },
+  {
+   "id": "s50",
+   "name": "stupidity 50",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 50
+  },
+  {
+   "id": "s60",
+   "name": "stupidity 60",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 60
+  },
+  {
+   "id": "s70",
+   "name": "stupidity 70",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 70
+  },
+  {
+   "id": "s80",
+   "name": "stupidity 80",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 80
+  },
+  {
+   "id": "s90",
+   "name": "stupidity 90",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 90
+  },
+  {
+   "id": "s100",
+   "name": "stupidity 100",
+   "base": "plain",
+   "iterations": 20000,
+   "stupidity": 100
+  }
+ ]
+}

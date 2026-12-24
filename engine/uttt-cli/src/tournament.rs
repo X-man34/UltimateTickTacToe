@@ -1,7 +1,8 @@
 //! Plays opponents against each other to check that they are ordered by strength: `uttt-cli tournament <presets.json>`.
 //!
-//! Every search runs on one thread with a fixed iteration budget and a seed, so results do not depend on the machine and
-//! any game can be replayed; the games themselves run in parallel on all cores.
+//! Every search runs on one thread with a fixed iteration budget (of new iterations: each side reuses its tree between
+//! moves, as the real engine does) and a seed, so results do not depend on the machine and any game can be replayed; the
+//! games themselves run in parallel on all cores.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -59,11 +60,19 @@ pub fn play_game(a: &Contender, b: &Contender, a_plays_x: bool, seed: u64) -> i3
     let mut board = Board::new();
     let mut rng = Rng::new(seed);
     let mut ply = 0u64;
+    // each side keeps its search between its moves (tree reuse), as the engine does in the browser and the protocol
+    let mut searches: [Option<Search>; 2] = [None, None];
     while !board.is_over() {
         let x_to_move = board.to_move() == Player::One;
-        let who = if x_to_move == a_plays_x { a } else { b };
-        let config = SearchConfig { seed: seed.wrapping_mul(1000).wrapping_add(ply), ..who.config.clone() };
-        let search = Search::new(board, config, who.policy.clone(), None).expect("the game is not over");
+        let a_to_move = x_to_move == a_plays_x;
+        let who = if a_to_move { a } else { b };
+        let slot = &mut searches[usize::from(!a_to_move)];
+        let reusable = slot.as_mut().is_some_and(|s| s.advance_to(&board) && uttt_mcts::has_room(s));
+        if !reusable {
+            let config = SearchConfig { seed: seed.wrapping_mul(1000).wrapping_add(ply), ..who.config.clone() };
+            *slot = Some(Search::new(board, config, who.policy.clone(), None).expect("the game is not over"));
+        }
+        let search = slot.as_ref().unwrap();
         let mut worker = search.worker();
         search.run_worker(&mut worker, Some(who.iterations));
         board.play(search.choose_move(&mut rng));

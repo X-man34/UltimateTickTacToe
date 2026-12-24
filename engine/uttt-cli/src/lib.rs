@@ -10,7 +10,7 @@
 //!   `row * 3 + col`, the sub boards open to the player to move, and who that is) or `moves` (cell indices from the start)
 //! * the budget: `timeMs` and/or `iterations` (at least one); the search also stops when the outcome is proved
 //! * optional: `threads` (default 1), `c`, `policyC`, `rolloutHeuristic` (0-1), `stupidity` (0-100), `seed`, `maxNodes`,
-//!   `policy` and `value`
+//!   `policy` and `value`, `reuse` (default true: continue the previous search when this position follows from it)
 //!   (paths of `.uttn` files, loaded once and kept), `id` (echoed back)
 //!
 //! # Answer
@@ -19,9 +19,12 @@
 //!  "ms": 3001, "pv": [47, 20, 13], "children": [{"move": 45, "visits": 10, "value": -0.1, "proven": null, "prior": 0.02}]}
 //! ```
 //! `proven` is 1 (won), 0 (drawn), -1 (lost) or null, for the player to move (root) or making the move (children);
-//! `rootValue` and the children's `value` are average results from those same points of view. On a bad request the answer
+//! `rootValue` and the children's `value` are average results from those same points of view. `reused` says whether the
+//! previous request's search was continued (its tree kept); `iterations` counts only this request's work. On a bad request the answer
 //! is `{"error": "..."}` (with the `id` if there was one).
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod selfplay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tournament;
 
@@ -40,20 +43,31 @@ use uttt_mcts::{SearchConfig, SearchStats};
 #[cfg(not(target_arch = "wasm32"))]
 use uttt_nn::Network;
 
-/// networks by path, so a long session reads each file once
+/// What a session keeps between requests: the networks (read once per path) and the last search, which the next request
+/// reuses when it continues the same game with the same settings (tree reuse).
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
-pub struct Networks(HashMap<String, Arc<Network>>);
+pub struct Networks {
+    networks: HashMap<String, Arc<Network>>,
+    last: Option<LastSearch>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct LastSearch {
+    /// the settings and networks it was made with (the seed left out)
+    signature: String,
+    search: Search,
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Networks {
     fn get(&mut self, path: &str) -> Result<Arc<Network>, String> {
-        if let Some(net) = self.0.get(path) {
+        if let Some(net) = self.networks.get(path) {
             return Ok(net.clone());
         }
         let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
         let net = Arc::new(Network::read(&bytes).map_err(|e| format!("{path}: {e}"))?);
-        self.0.insert(path.to_string(), net.clone());
+        self.networks.insert(path.to_string(), net.clone());
         Ok(net)
     }
 }
@@ -76,7 +90,7 @@ pub fn handle(line: &str, networks: &mut Networks) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn answer(request: &Value, networks: &mut Networks) -> Result<Value, String> {
+fn answer(request: &Value, session: &mut Networks) -> Result<Value, String> {
     let board = position(request)?;
     let time = opt_u64(request, "timeMs")?.map(Duration::from_millis);
     let iterations = opt_u64(request, "iterations")?;
@@ -85,15 +99,38 @@ fn answer(request: &Value, networks: &mut Networks) -> Result<Value, String> {
     }
     let threads = opt_u64(request, "threads")?.unwrap_or(1).clamp(1, 1024) as usize;
     let config = search_config(request)?;
-    let policy = opt_str(request, "policy")?.map(|p| networks.get(p)).transpose()?;
-    let value = opt_str(request, "value")?.map(|p| networks.get(p)).transpose()?;
+    let reuse = match field(request, "reuse") {
+        None => true,
+        Some(v) => v.as_bool().ok_or("reuse must be true or false")?,
+    };
+    let policy_path = opt_str(request, "policy")?;
+    let value_path = opt_str(request, "value")?;
+    let policy = policy_path.map(|p| session.get(p)).transpose()?;
+    let value = value_path.map(|p| session.get(p)).transpose()?;
+    let signature = format!("{:?}|{policy_path:?}|{value_path:?}", SearchConfig { seed: 0, ..config.clone() });
     let start = Instant::now();
-    let search = Search::new(board, config.clone(), policy, value).map_err(|e| e.to_string())?;
+    // tree reuse: the last search continues if this position follows from it within two moves, with the same settings
+    // (advancing trims the tree to what is still reachable); a live tree that alone fills most of the pool starts over
+    let mut kept = None;
+    if let Some(mut last) = session.last.take() {
+        if reuse && last.signature == signature && last.search.advance_to(&board) && uttt_mcts::has_room(&last.search) {
+            kept = Some(last.search);
+        }
+    }
+    let reused = kept.is_some();
+    let search = match kept {
+        Some(search) => search,
+        None => Search::new(board, config.clone(), policy, value).map_err(|e| e.to_string())?,
+    };
     search.run(threads, time, iterations);
     let mv = search.choose_move(&mut Rng::new(config.seed ^ 0xC0FFEE));
     let mut answer = stats_json(&search.stats());
     answer["move"] = json!(mv.cell());
     answer["ms"] = json!(start.elapsed().as_millis() as u64);
+    answer["reused"] = json!(reused);
+    if reuse {
+        session.last = Some(LastSearch { signature, search });
+    }
     Ok(answer)
 }
 
@@ -108,6 +145,7 @@ pub fn search_config(request: &Value) -> Result<SearchConfig, String> {
         max_nodes: opt_u64(request, "maxNodes")?.map_or(defaults.max_nodes, |n| n as usize),
         stupidity: opt_u64(request, "stupidity")?.unwrap_or(0).min(100) as u32,
         seed: opt_u64(request, "seed")?.unwrap_or(defaults.seed),
+        prior_delay: opt_u64(request, "priorDelay")?.map_or(defaults.prior_delay, |d| d.min(u64::from(u32::MAX)) as u32),
     })
 }
 

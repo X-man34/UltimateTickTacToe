@@ -1,213 +1,98 @@
 # TODO
 
-## Calibrate the stupidity slider
+What is left. The web version (Rust engine in `engine/`, Svelte app in `web/`) works and is tested; see CLAUDE.md "Rust engine"
+and `web/README.md` for what exists. The Java desktop app still works but is to be retired.
 
-**Where we are.** A bot's stupidity (0 to 100) is implemented in `gameindependant/mcts/Stupidity.java`: the bot draws its
-move from the search results with a temperature and a margin that both grow with the slider; up to 75 it always plays a
-proven win and never a proven loss; above 75 it also plays plain random moves (up to 60% of the moves at 100). All the
-constants (`MAX_MARGIN`, `MIN/MAX_TEMPERATURE`, `GUARD_LIMIT`, `MAX_RANDOM_MOVE_CHANCE`, `MIN_VISIT_SHARE`) are educated
-guesses. Nothing says what "stupidity 40" means in playing strength, and **the EASY (70) and MEDIUM (15) presets were
-chosen for the old behaviour (a flat chance of a random move), so they are probably not easy or medium any more.**
+## Ship the website
 
-**Goal.** Make the slider mean something: strength should fall smoothly and monotonically with it, and a given value should
-read as roughly "wins X% of games against the same bot at 0".
+- **First deploy.** `.github/workflows/web.yml` builds, tests and runs `netlify deploy`, but has never run. Add the repository
+  secrets `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`, push, and fix whatever the first run finds. Point the subdomain at the
+  Netlify site.
+- **Other browsers and devices.** Only headless Chrome is tested. Check Firefox, Safari (desktop and iPhone) and an Android
+  phone: cross-origin isolation, the threaded engine, the single-threaded fallback, and that a 1 GB shared memory reservation is
+  accepted (lower `--max-memory` in `engine/uttt-wasm/build.sh` if not).
+- **Mobile layout.** The board and sidebar wrap, but nothing was designed for a phone: touch targets, the tooltip on cards (no
+  hover on touch), the game over banner on a small screen.
+- **Before pushing:** the commits since `e142a16` were made as `me <me@localhost.localdomain>` (the machine's git identity);
+  amend the author if they should be yours.
 
-**Plan.**
-1. *Measurement tool.* Give `EngineMatch` a way to set the stupidity of the engine under test (a `stupidity=N` option next
-   to the evaluator arguments), with the opponent being the same engine at stupidity 0 and the same time per move.
-2. *Sweep.* Play at slider = 0, 10, 20, ... 100, at least 40 games per point (colours alternate; draws count half). Use a
-   short, fixed time per move (1 s, 4 threads) and run the points in parallel processes, as with the network matches. Write
-   the results to a table (`data/stupidity-calibration.csv`).
-3. *Fit.* Plot score against slider. We want a curve that is monotone, starts near 50% at 0 and bottoms out near what a
-   random-ish bot scores at 100. Adjust the constants (margin and temperature first, the random chance last) until the curve is
-   close to linear in the slider, or at least has no flat stretches and no cliffs (there may be one at `GUARD_LIMIT`, where
-   tactical protection switches off).
-4. *Check the feel.* Play the bot by hand at 25, 50, 75: the mistakes should look like a weaker player's, not like
-   blunders in one move. If 75 is too brutal, move `GUARD_LIMIT` up.
-5. *Re-measure the presets.* Pick slider values for EASY and MEDIUM from the calibrated curve (e.g. EASY ~ 15-25% wins against
-   HARD, MEDIUM ~ 40%) and update `Resources`.
-6. *Show it.* Label the slider in the custom options with the estimated strength ("about N% against full strength"), taken
-   from the fitted table.
-7. *Guard against drift.* Keep the sweep as a script (`tools/calibrate_stupidity.sh`, modelled on `tools/pipeline.sh`) and
-   add one cheap unit test that the win rate at 75 is clearly below the win rate at 25 on a fixed seed.
+## Stronger and faster engine
 
-**Things to try if a plain slider is not enough** (from the brainstorm, not built): scale the thinking time or iteration cap
-with the slider so easy bots also answer fast; a depth limit so the bot cannot see traps beyond N moves; a weaker rollout
-heuristic (the 90% take-the-win/block rule); at most N deliberate mistakes per game; the policy network without search at the
-lowest levels; adaptive difficulty from the human's results.
+Judge each change with `tools/engine_check.sh` (equal iterations for smarter iterations, `--time` for speed-ups); re-match
+the characters (`web/src/lib/presets.json`) once a batch is done, since smarter iterations make every character stronger:
+each character on the new engine against its old settings on the old engine (`uttt-cli versus --a-extra/--b-extra`, the old
+build is cached in `~/.cache/uttt-baseline/<commit>/`), aiming at 50%.
 
-## Custom opponent options (found in the analysis, not fixed yet)
+**Done** (numbers worth keeping):
+- *Tree reuse* between moves, with trimming once the node pool is half full: 60% +- 6% against no reuse (plain, 100k
+  iterations, 100 games), 57% +- 4% with Frank. A re-root with compaction of a 6.6M-node tree took 275 ms natively, so
+  compaction runs only when needed.
+- *Delayed priors* (`prior_delay`, default 32): the policy network is asked once a node has 32 visits, not at expansion.
+  Search speed with Frank, one thread: 84k iterations/s at delay 0, 183k at 8, 211k at 16, 234k at 32, 262k at 64. At equal
+  time against delay 0 (0.5 s a move, 100 games): 54% (8), 56% (16), 61% (32), 58% (64), 62% (128). Per iteration it is
+  weaker: the new engine with Frank needs ~1.2x the iterations of the old one to match it (plain search only ~0.6x).
+- *Characters re-matched* after both: Pip 180, Rosie 1,200, Milo 11,000, Ada 120,000, Frank 480,000, Nova 3,000,000 (raised from 1,800,000 after the ladder below, untested)
+  iterations (was 300 / 2,000 / 15,000 / 100,000 / 400,000 / 1,500,000). Checked against their old selves: 51, 51, 49, 48%;
+  Frank and Nova follow the network factor (see `web/src/lib/presets-validation.json` for the ladder).
 
-- The **C value** spinner is built but never shown, and its default is 2.0 while every preset uses 1.4, so a custom bot
-  silently explores more than HARD. Show it and default it to `Resources.DEFAULT_UCB_C`.
-- The **Iterations** end condition (radio button and spinner) is never shown and never read. Make it work or remove it.
-- **Allow Force Play** is stored in the configuration but nothing reads it. Wire it up or remove it.
+**Still to do**, roughly in order of value:
+- **Revisit `prior_delay` after retraining the policy network.** The delay was tuned for Frank; a better (or bigger, or
+  differently shaped) network may deserve to be asked earlier or later. Re-run the sweep (0, 8, 16, 32, 64, 128 at equal time
+  with `tools/engine_check.sh --network <name> --time 500`).
+- **Node memory in the browser:** measure how often `treeFull` happens (the browser caps the tree at 8M nodes; 8 s of Nova
+  analysis at ~1.3M iterations/s can fill it). If it does: expand a node on its k-th visit instead of the 2nd, or trim more
+  eagerly.
+- **Prefer the shortest win and the slowest loss.** The solver plays whichever forced win it proved first (a puzzle with a win
+  in two got a proved win in three). Store the proof depth in the node (there is spare room in its 32 bytes); prefer the
+  fastest win and the slowest loss; show "X wins in 3" on the evaluation bar.
+- **Early exits:** move at once when only one move is legal; stop when the best move can no longer be overtaken (its visit lead
+  is bigger than the iterations left).
+- **Network inference:** the first dense layer (1,296 x 256 weights, 1.3 MB) makes a call memory-bound: AVX2 only took it from
+  25 to 19.5 us. Smaller weights (f16 or int8 with a scale per output) cut the memory traffic; wasm SIMD (`+simd128`) helps the
+  browser, where the loops are scalar today. A cache of evaluations by position is an option.
+- **Thread scaling:** 16 threads give 7.4x one thread natively (1.87M iterations/s). Every thread updates the same nodes near
+  the root each iteration; accumulate those updates per thread and flush in batches, tune virtual loss, or fall back to root
+  parallelism. Goal 11-12x.
+- **Search tuning:** first-play urgency (an unvisited move counts as 0 in PUCT; "a bit worse than the parent" is the usual
+  fix), and tournaments for `policy_c` (2.5), C (1.4) and the playout heuristic (90%).
+- **Separate Nova from Frank more clearly** (6 wins, 1 loss, 13 draws in 20 games before the re-match, 5-2-13 = 57.5% after it,
+  below the 60% bar: probably stronger, not proven). Nova's budget is now 3,000,000 (was 1,800,000); re-run the ladder to
+  confirm (`uttt-cli tournament web/src/lib/presets.json --games 20`), with more games for this pair if it is still close.
 
-## Speed
+## Training and self-play (phase 6 of the port)
 
-Numbers to start from (24 cores, this repo as of the policy-net work): plain search about 105k iterations/s on 4 threads and
-about 350k on 24 (only about 55% scaling efficiency); a `FastNetwork` call is about 25 us (value) / 35 us (policy);
-traversal time per iteration grows from about 3 us to over 12 us as the tree gets big. `./gradlew inferenceBenchmark` and
-`engineMatch` are the yardsticks; profile with JFR before guessing.
+Self-play now runs in Rust (`uttt-cli selfplay`, `.utg` files the trainer reads) and `tools/policy_pipeline.sh` is the
+overnight pipeline: self-play with Frank (500k iterations a move, ~4000 games, tree reuse), five network shapes trained in
+parallel (`base` 16/256, `small` 8/128, `wide` 32/512, `deep` 16/256,256, `mlp` no convolution 512,256), each evaluated
+against Frank at equal time (0.5 s a move, 100 games). `--smoke` runs it all in under a minute. Measured here: 16 games of
+250k iterations a move took 78 s on 16 cores (with other work running); 15 of 16 were draws, which is normal at this level.
 
-**Inference**
-- Cheaper network shapes: a sparse-input first layer (the 324 inputs are mostly zero) measured at about 3 us in a scratch test;
-  a policy net that is smaller but trained on more data. Check the strength cost with `engineMatch`, not just the loss.
-- Use the JDK Vector API (`jdk.incubator.vector`) for the dense layers, or int8/float16 weights, if the plain loops stop being
-  fast enough.
-- Encode once per expanded node, and reuse the state built in `preformIteration` instead of rebuilding it from the BitSet
-  (about 1.6 us each).
-- Cache evaluations by position (a transposition table keyed by a Zobrist hash) so the same position reached by different move
-  orders is evaluated once.
-- Batch evaluations across threads (collect leaves under virtual loss, evaluate several at once). Pointless for the current
-  tiny net on CPU, essential if a bigger net or a GPU/server is ever used.
+- **After the overnight run:** if a variant beats Frank clearly, confirm with more games (and at other think times), then make
+  it the new network: `data/models/<name>/`, `web/public/networks/networks.json`, the characters that use Frank, and the
+  Java bundled `frank.zip` if the desktop app is still around. Then revisit `prior_delay` (above) and re-match the characters.
+- **Value network:** it lost before (trained on plain-search data). With much stronger self-play data it may be worth another
+  try (`train.py --with-value`, and a `value` in the engine requests).
+- **Iterate:** self-play with the new network, train, evaluate; a new network replaces the old one only if it wins.
+- `tools/pipeline.sh` (the Java pipeline) is superseded; remove it with the Java app.
+- Training augmentation is NumPy loops per epoch; vectorise if the data grows 10x. One file per game is fine up to tens of
+  thousands of games; pack into shards beyond that.
+- **File formats as specs:** the network input (`uttt-core` docs), `.uttn` (`uttt-nn` docs) and `.utg` (`uttt-cli`
+  `selfplay.rs` and Java `TrainingData`) deserve short language-neutral documents; the golden tests are the proof.
 
-**Search**
-- **Reuse the tree between moves.** Every move builds a fresh `MCTSEvaluator`; keeping the subtree under the move that was
-  played (and the opponent's reply) would carry thousands of visits across for free.
-- Thread scaling: per-node locks and one shared tree stop scaling well (24 threads gives about 3.3x of 4). Options: lock-free
-  or atomic statistics, root parallelism with merged results, less allocation per iteration (the `path` list, `BoardState`
-  clones), a compact array-based node layout for cache friendliness.
-- Faster rollouts: bitboard sub-boards and a table-driven win check instead of object-heavy state copies.
-- More early exits: stop at once when only one legal move exists, and stop when the best move can no longer change (its visit
-  lead is bigger than the iterations left).
-- Make easy bots reply fast: scale the thinking time with the stupidity setting (see above).
+## Retire the Java app
 
-**Training and data generation**
-- Self-play currently uses plain search only; generating games with the latest policy net would give stronger data (needs a
-  `--model` option on `SelfPlayGenerator` and `pipeline.sh`, and an `engineMatch` check that each round actually improves).
-- Training augmentation is done in NumPy loops per epoch; vectorise or pre-compute it if data grows by 10x.
-- The data files are one per game; fine up to tens of thousands, consider packing into shards beyond that.
+Self-play now runs in Rust, so this can start: remove the JavaFX app, the Java engine and tools (`EngineMatch`, `SelfPlayGenerator`), Gradle, and
+the checked-in `docs/` javadoc; keep the golden fixtures the Rust tests use (`src/test/resources/golden/`, move them under
+`engine/`). Until then, the Java desktop app's known problems (not worth fixing now): the custom C value spinner is hidden and
+defaults to 2.0, the Iterations end condition and Allow Force Play do nothing, Undo does nothing, and the build needs plugin
+versions this machine could not download (javafx-plugin 0.0.13, jlink 2.25.0).
 
-## Port to a web app
+## Website features
 
-**Decided** (not started): the game becomes its own Netlify site on a subdomain of the main website. The engine runs on the
-player's own machine (no engine server) and can use every core. Engine in **Rust compiled to WebAssembly**, UI in
-**Svelte 5 + TypeScript + Vite**. The JavaFX app and the Java tools are **retired eventually**: the Java engine stays as the
-reference opponent until the Rust engine is at least as strong. Netlify can send custom headers, so the page can be
-cross-origin isolated, which is what shared-memory threads (`SharedArrayBuffer`) need.
-
-**Architecture**
-
-```
- Browser tab
- ┌──────────────────────────┐   postMessage    ┌──────────────────────────────────────────────┐
- │ main thread: Svelte UI   │ ───────────────► │ engine worker: owns the wasm module          │
- │ board, menus, live stats │ ◄─────────────── │  rayon pool (wasm-bindgen-rayon) = N workers │
- └──────────────────────────┘  stats ~5/s,     │  all sharing ONE WebAssembly.Memory (SAB):   │
-                               best move       │  one search tree, lock-free atomics          │
-                                               └──────────────────────────────────────────────┘
-```
-- The UI never runs engine code (the main thread may not block on `Atomics.wait`), so the page never freezes.
-- Threads: default `navigator.hardwareConcurrency - 1`, a slider up to all cores ("max out my CPU").
-- Not isolated (very old browser, or headers missing): a second, single-threaded wasm build is loaded and the UI says so.
-
-**Repository layout** (one repository, next to the Java code)
-- `engine/`, a Cargo workspace:
-  - `uttt-core`: the rules on bitboards (9-bit masks per sub-board and player, a 512-entry win table, the forced-board
-    rule, draws exactly as in `BoardState`), move generation, copy-make, the 8 symmetries, and `encode()`, a port of
-    `BoardEncoder` (same `[cell*4+channel]` layout, from the mover's point of view).
-  - `uttt-nn`: `.uttn` reader and forward pass, a port of `FastNetwork`.
-  - `uttt-mcts`: the search, with the conventions of `MCTSEvaluator` (score from the player to move, negamax back
-    propagation, win 1 / loss -1 / draw 0, virtual loss, MCTS-solver with `PROVEN_SCORE_WEIGHT`, 90% win/block rollouts,
-    PUCT with policy priors and `POLICY_EXPLORATION_C`, optional value net) and a port of `Stupidity`. The tree is a
-    preallocated node arena with atomic fields (visits, score as fixed-point i64, virtual loss, proven state, child range);
-    expansion is claimed with a compare-and-swap; an atomic bump allocator with a memory cap (when full, stop expanding and
-    keep searching). Stopping is a shared atomic flag, so the core needs no clock.
-  - `uttt-wasm`: the wasm-bindgen API: `Engine.new(config, policyBytes?, valueBytes?)`, `setPosition(moves)`,
-    `search(threads)` / `stop()`, `stats()` (iterations, depth, root value, top moves with visits and value), `bestMove()`.
-    Nightly Rust pinned in its `rust-toolchain.toml` (`+atomics,+bulk-memory`, `-Z build-std`), plus a non-threaded build
-    for the fallback.
-  - `uttt-cli`: a native binary: a JSON-lines engine protocol (position in, best move and statistics out), `selfplay`
-    writing the existing `.utg` format (so `tools/train` is unchanged), and `bench` (iterations/s per thread count).
-- `web/`, the Svelte + Vite app: `src/engine/` (the worker and a typed message protocol), `src/lib/` (board, opponent
-  picker, settings with the threads slider, thinking panel with live stats, move list, undo/redo), `public/networks/`
-  (`networks.json` and per network `config.json` + `policy.uttn`, generated from the evaluator zips by a small script so
-  the browser never unpacks zips), and `public/_headers` with
-  `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
-- Deployment: GitHub Actions builds both wasm variants and the web app and runs `netlify deploy --prod` (Netlify's own build
-  image is a poor fit for nightly Rust with build-std). The networks ship with the app (about 1.4 MB each). Use R2 only if
-  files get large; its objects then need CORS and `Cross-Origin-Resource-Policy: cross-origin`.
-
-**Keeping the two engines honest** (parity before Java is retired)
-- Rules: a test-scoped Java generator (reusing `RandomGames.java`) writes random game traces (per move: the legal moves,
-  the evaluation, the sub-board states and the `BoardEncoder` output) as JSON under `src/test/resources/golden/`; Rust
-  tests replay them, the same idea as `FastNetworkGoldenTest`.
-- Networks: a Rust test against the existing `src/test/resources/golden/{golden.json,policy.uttn,value.uttn}`.
-- Symmetries: `tools/train/symmetries.json`.
-- `.utg`: games written by Rust must load in `tools/train/uttt_data.py` and in Java `TrainingData`.
-- Strength: a `ProcessEngine` move chooser in `EngineMatch` drives `uttt-cli` over the JSON-lines protocol, so Rust plays
-  Java (plain and with the policy net) at equal time and threads. Retire Java only when Rust scores at least even over
-  40+ games.
-
-**Possible improvement found while testing:** the solver plays whichever forced win it proved first, not the shortest (a generated puzzle had a win in two, the engine chose a proved win in three). Storing the proof depth and preferring the fastest win (and the slowest loss) would look less like dawdling to a human.
-
-**Java first** (a small, separate change, not done: the Rust solver has the fix instead): fix the suspected solver gap at `MCTSEvaluator.java:391` (a node settled while
-being expanded does not pass its proof on to its ancestors), with a failing test first, and judge it with `engineMatch`.
-The port then copies the corrected behaviour.
-
-**Phases** (each ends green and usable)
-1. Toolchains (stable + nightly Rust, `wasm32-unknown-unknown`, `rust-src`); the `engine/` workspace; `uttt-core` with
-   the Java fixture generator and the parity tests.
-2. `uttt-nn` and its golden tests.
-3. `uttt-mcts` native and multithreaded; `uttt-cli` with the protocol and `bench`; `ProcessEngine` in `EngineMatch`; tune
-   until Rust is at least as strong as Java.
-4. `uttt-wasm` (threaded and fallback), the engine worker and a minimal Svelte board against the bot; `_headers`; a
-   Netlify preview deploy; the threads slider.
-5. The full UI: EASY/MEDIUM/HARD presets and the bundled networks, Custom, stupidity, live stats, stop / play now, last
-   move and active boards highlighted, undo/redo (see "UI improvements").
-6. Self-play moves to `uttt-cli` and `tools/pipeline.sh` is updated; then the JavaFX app and the Java tools are retired
-   (a separate decision).
-
-**Checks**
-- `cargo test` (parity fixtures, golden networks, solver tests ported from `MCTSEvaluatorTest`); `uttt-cli bench` shows
-  iterations/s growing with the thread count.
-- `engineMatch` Rust against Java, 40 games, equal settings.
-- Playwright in `web/`: `crossOriginIsolated === true`, the bot returns a legal move with N threads, the UI stays
-  responsive during a search, and the fallback works with the headers off.
-- The Netlify preview checked in Chrome, Firefox and Safari, with CPU use reaching N cores during a search.
-
-## Modularise and refactor
-
-Today one Gradle project holds the rules, the search, the ML code, the training tooling and the JavaFX app, and the
-`gameindependant` package is only half game independent (the evaluator still casts to `BoardState` in many places). Splitting
-it makes the web port, the pipeline and testing easier.
-
-- **Target layout** (Gradle multi-project, dependencies point down only):
-  - `core`: the game rules (`BoardState`, `SubBoardState`, actions, `BoardEncoder`). No UI, no ML libraries.
-  - `engine`: MCTS, `FastNetwork` inference, `Stupidity`, `EvaluatorConfiguration`, bundled-network loading. Depends on `core`.
-  - `selfplay` (data generation): `SelfPlayGenerator`, `TrainingData` and the game-file format. Depends on `engine`.
-  - `training`: the Python project (`tools/train`) and `tools/pipeline.sh`; talks to the rest only through files (`.utg` games in,
-    `.uttn` networks out). Could live in its own repository.
-  - `app-desktop`: the JavaFX UI. Depends on `engine`. Later `app-web` next to it.
-  - `bench`: `EngineMatch`, `InferenceBenchmark`, the legacy engine snapshot (test-scoped today).
-- **Make the file formats specs, not code.** Write short language-neutral documents for the encoding (`BoardEncoder`), `.utg`
-  and `.uttn` (they are only described in Java javadoc now), version them, and keep the golden tests as the proof every
-  implementation must pass.
-- **A stable engine interface**, for example a small command-line / JSON-lines protocol (position in, best move and statistics
-  out), so the desktop app, the web server, self-play and `EngineMatch` all drive the engine the same way, and other engines
-  can be dropped in for matches.
-- **Decide what "game independent" means.** Either finish the abstraction (`GameState`/`GameAction` all the way through the
-  evaluator) or drop it and make the engine honestly Ultimate-Tic-Tac-Toe-specific, which is simpler and faster.
-- **Clean-ups to do on the way:** the historical typos in method names (`preformSearch`, `preformIteration`,
-  `UltimateTickTackToe`), the unused `controlsfx` dependency, `module-info`/package structure, the half-dead options listed
-  under "Custom opponent options", and `docs/` (generated javadoc that is checked in).
-- **Order of work** (each step keeps the build and tests green): extract `core` first (pure move, no behaviour change), then split
-  `engine`, then lift the data/ML code into `selfplay`, then write the format specs and the engine protocol. The web port
-  starts after the engine protocol exists.
-
-## UI improvements
-
-- **Opponent menu:** show a description and an estimated strength next to each opponent (bob, EASY, MEDIUM, HARD); remember the
-  last choices between runs.
-- **Custom options:** finish the three broken ones (C value, Iterations, Allow Force Play) and label stupidity with its
-  calibrated strength.
-- **Engine statistics panel:** a live view while the computer thinks (iterations, depth, win-probability bar, the top moves with
-  their visit counts), plus a "show best move" hint and an analysis mode. The numbers already exist in the log.
-- **Thinking indicator and responsiveness:** a progress bar or countdown while the bot thinks, make sure the UI never freezes
-  during a search, and a clear Stop / "play now" button.
-- **Board clarity:** highlight the last move and the sub-boards the next move must go in, a clearer won/drawn marker on
-  sub-boards, a move list with notation, undo/redo that also works against the bot.
-- **Games:** save and load games, replay a saved game or a self-play log, a bot-vs-bot viewer, simple win/loss statistics per
-  opponent, time controls.
-- **Look and feel:** HiDPI and resizable layout, light/dark and colour-blind friendly themes, keyboard control, optional sound.
+- **Thinking indicator:** a countdown or progress ring for the bot's think time.
+- **Move list:** the moves of the game with names; click one to look at that position; redo as well as undo.
+- **Hint and analysis against bots:** "what would Nova play here?" for the player, and the move verdicts of two-player
+  analysis also in games against a bot.
+- **Games:** save and share a game (as text or a link), replay it, a bot-vs-bot viewer, win/loss record per opponent.
+- **Look and feel:** a colour-blind friendly palette (red/green X and O), keyboard control, optional sound.
+- **Tune the analysis verdicts:** the thresholds (0.08 / 0.2 / 0.4) are guesses; adjust after some games.

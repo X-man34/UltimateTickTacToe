@@ -19,3 +19,10 @@ pub mod stupidity;
 
 pub use rng::Rng;
 pub use search::{ChildStats, Search, SearchConfig, SearchError, SearchStats, Worker};
+
+/// true if a search (after [`Search::advance_to`] trimmed it) has room to grow: its live tree uses at most three quarters of
+/// its node pool. Reusing a search that is nearly full would leave the next search almost no room to expand.
+pub fn has_room(search: &Search) -> bool {
+    let stats = search.stats();
+    stats.nodes <= stats.node_capacity / 4 * 3
+}

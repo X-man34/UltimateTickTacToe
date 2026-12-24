@@ -1,0 +1,108 @@
+{
+  "baseline": "full",
+  "baselineIterations": 20000,
+  "games": 160,
+  "note": "score = the player's wins plus half its draws against the baseline; single-threaded seeded games",
+  "points": [
+    {
+      "draws": 79,
+      "id": "s0",
+      "iterations": 20000,
+      "losses": 45,
+      "score": 0.471875,
+      "stupidity": 0,
+      "wins": 36
+    },
+    {
+      "draws": 91,
+      "id": "s10",
+      "iterations": 20000,
+      "losses": 40,
+      "score": 0.465625,
+      "stupidity": 10,
+      "wins": 29
+    },
+    {
+      "draws": 66,
+      "id": "s20",
+      "iterations": 20000,
+      "losses": 59,
+      "score": 0.425,
+      "stupidity": 20,
+      "wins": 35
+    },
+    {
+      "draws": 56,
+      "id": "s30",
+      "iterations": 20000,
+      "losses": 82,
+      "score": 0.3125,
+      "stupidity": 30,
+      "wins": 22
+    },
+    {
+      "draws": 49,
+      "id": "s40",
+      "iterations": 20000,
+      "losses": 90,
+      "score": 0.284375,
+      "stupidity": 40,
+      "wins": 21
+    },
+    {
+      "draws": 48,
+      "id": "s50",
+      "iterations": 20000,
+      "losses": 103,
+      "score": 0.20625,
+      "stupidity": 50,
+      "wins": 9
+    },
+    {
+      "draws": 42,
+      "id": "s60",
+      "iterations": 20000,
+      "losses": 104,
+      "score": 0.21875,
+      "stupidity": 60,
+      "wins": 14
+    },
+    {
+      "draws": 33,
+      "id": "s70",
+      "iterations": 20000,
+      "losses": 119,
+      "score": 0.153125,
+      "stupidity": 70,
+      "wins": 8
+    },
+    {
+      "draws": 29,
+      "id": "s80",
+      "iterations": 20000,
+      "losses": 126,
+      "score": 0.121875,
+      "stupidity": 80,
+      "wins": 5
+    },
+    {
+      "draws": 15,
+      "id": "s90",
+      "iterations": 20000,
+      "losses": 142,
+      "score": 0.065625,
+      "stupidity": 90,
+      "wins": 3
+    },
+    {
+      "draws": 0,
+      "id": "s100",
+      "iterations": 20000,
+      "losses": 160,
+      "score": 0.0,
+      "stupidity": 100,
+      "wins": 0
+    }
+  ],
+  "seconds": 232
+}

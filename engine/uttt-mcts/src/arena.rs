@@ -17,6 +17,11 @@ pub(crate) const UNEXPANDED: u8 = 0;
 pub(crate) const EXPANDING: u8 = 1;
 pub(crate) const EXPANDED: u8 = 2;
 
+/// `Node::priors`: whether the policy network has given this node's children their priors yet
+pub(crate) const PRIORS_PENDING: u8 = 0;
+pub(crate) const PRIORS_COMPUTING: u8 = 1;
+pub(crate) const PRIORS_DONE: u8 = 2;
+
 /// `Node::proven`: the proved value for the player to move in the node
 pub(crate) const UNKNOWN: u8 = 0;
 const PROVEN_WIN: u8 = 1;
@@ -40,9 +45,27 @@ pub(crate) struct Node {
     pub child_count: AtomicU8,
     pub proven: AtomicU8,
     pub state: AtomicU8,
+    /// PRIORS_PENDING (children still on equal priors), PRIORS_COMPUTING or PRIORS_DONE; only with a policy network
+    pub priors: AtomicU8,
 }
 
 impl Node {
+    /// copies every field of `other` into this node; only while no search is running
+    pub fn copy_from(&self, other: &Node) {
+        self.visits.store(other.visits.load(Relaxed), Relaxed);
+        self.virtual_loss.store(other.virtual_loss.load(Relaxed), Relaxed);
+        self.score.store(other.score.load(Relaxed), Relaxed);
+        self.prior.store(other.prior.load(Relaxed), Relaxed);
+        self.mv.store(other.mv.load(Relaxed), Relaxed);
+        self.proven.store(other.proven.load(Relaxed), Relaxed);
+        let priors = other.priors.load(Relaxed);
+        self.priors.store(if priors == PRIORS_DONE { PRIORS_DONE } else { PRIORS_PENDING }, Relaxed);
+        // children are wired up by the caller; a node caught half expanded is simply unexpanded
+        let state = other.state.load(Relaxed);
+        self.state.store(if state == EXPANDED { EXPANDED } else { UNEXPANDED }, Relaxed);
+        self.child_count.store(if state == EXPANDED { other.child_count.load(Relaxed) } else { 0 }, Relaxed);
+    }
+
     /// the proved value for the player to move here: 1 won, 0 drawn, -1 lost
     #[inline]
     pub fn proven(&self) -> Option<i8> {

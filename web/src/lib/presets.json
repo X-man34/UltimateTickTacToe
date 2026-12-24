@@ -1,11 +1,11 @@
 {
-  "note": "The opponents players pick from, weakest first. Strength comes from the search budget (iterations, so a character is equally strong on every device; maxSeconds caps slow devices), the network (base) and stupidity. Validated by `uttt-cli tournament web/src/lib/presets.json`: each character must clearly beat the one before it; results in presets-validation.json.",
+  "note": "The opponents players pick from, weakest first. Strength comes from the search budget (iterations, so a character is equally strong on every device; maxSeconds caps slow devices), the network (base) and stupidity. Validated by `uttt-cli tournament web/src/lib/presets.json`: each character must clearly beat the one before it; results in presets-validation.json. Stupidity values are for the calibrated slider (tools/calibrate_stupidity.sh). Budgets re-matched after tree reuse and delayed priors (each character against its old self on the old engine: Pip 51%, Rosie 51%, Milo 49%, Ada 48%; plain search needs ~0.6x the iterations, network search ~1.2x).",
   "presets": [
-    {"id": "pip", "name": "Pip", "icon": "🐣", "difficulty": "Beginner", "blurb": "Just hatched. Knows the rules, not much else.", "base": "plain", "iterations": 300, "maxSeconds": 2, "stupidity": 85},
-    {"id": "rosie", "name": "Rosie", "icon": "🦊", "difficulty": "Easy", "blurb": "Quick and playful. Spots a win if it is right in front of her.", "base": "plain", "iterations": 2000, "maxSeconds": 2, "stupidity": 50},
-    {"id": "milo", "name": "Milo", "icon": "🐢", "difficulty": "Medium", "blurb": "Slow and steady. Thinks a few moves ahead.", "base": "plain", "iterations": 15000, "maxSeconds": 4, "stupidity": 20},
-    {"id": "ada", "name": "Ada", "icon": "🦉", "difficulty": "Hard", "blurb": "Wise old owl with a trained instinct for good moves.", "base": "bob", "iterations": 100000, "maxSeconds": 6, "stupidity": 0},
-    {"id": "frank", "name": "Frank", "icon": "🤖", "difficulty": "Expert", "blurb": "The strongest network, given time to think.", "base": "frank", "iterations": 400000, "maxSeconds": 10, "stupidity": 0},
-    {"id": "nova", "name": "Nova", "icon": "🐉", "difficulty": "Master", "blurb": "Everything the engine has. Good luck.", "base": "frank", "iterations": 1500000, "maxSeconds": 15, "stupidity": 0}
+    {"id": "pip", "name": "Pip", "icon": "🐣", "difficulty": "Beginner", "blurb": "Just hatched. Knows the rules, not much else.", "base": "plain", "iterations": 180, "maxSeconds": 2, "stupidity": 99},
+    {"id": "rosie", "name": "Rosie", "icon": "🦊", "difficulty": "Easy", "blurb": "Quick and playful. Spots a win if it is right in front of her.", "base": "plain", "iterations": 1200, "maxSeconds": 2, "stupidity": 91},
+    {"id": "milo", "name": "Milo", "icon": "🐢", "difficulty": "Medium", "blurb": "Slow and steady. Thinks a few moves ahead.", "base": "plain", "iterations": 11000, "maxSeconds": 4, "stupidity": 55},
+    {"id": "ada", "name": "Ada", "icon": "🦉", "difficulty": "Hard", "blurb": "Wise old owl with a trained instinct for good moves.", "base": "bob", "iterations": 120000, "maxSeconds": 6, "stupidity": 0},
+    {"id": "frank", "name": "Frank", "icon": "🤖", "difficulty": "Expert", "blurb": "The strongest network, given time to think.", "base": "frank", "iterations": 480000, "maxSeconds": 10, "stupidity": 0},
+    {"id": "nova", "name": "Nova", "icon": "🐉", "difficulty": "Master", "blurb": "Everything the engine has. Good luck.", "base": "frank", "iterations": 3000000, "maxSeconds": 15, "stupidity": 0}
   ]
 }

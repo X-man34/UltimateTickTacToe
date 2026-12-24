@@ -161,3 +161,28 @@ fn with_bob_and_frank_the_tactics_are_still_proved() {
         assert!(p.answers.contains(&search.best_move()), "defend puzzle {i} with networks");
     }
 }
+
+/// the calibrated stupidity makes a bot weaker by picking lesser moves, not by blundering: up to the guard (80) it never
+/// plays a move that lets the opponent win at once when a safe move exists (the "defend" puzzles), however often it is
+/// asked
+#[test]
+fn a_stupid_bot_still_never_hands_over_a_win_in_one() {
+    for stupidity in [25, 50, 75] {
+        let mut bad = 0;
+        let mut asked = 0;
+        for (i, p) in of_kind("defend").iter().enumerate().step_by(2) {
+            let config = SearchConfig { stupidity, ..config(i as u64) };
+            let search = Search::new(p.board, config, None, None).unwrap();
+            let mut worker = search.worker();
+            search.run_worker(&mut worker, Some(10_000));
+            let mut rng = uttt_mcts::Rng::new(i as u64);
+            for _ in 0..20 {
+                asked += 1;
+                if !p.answers.contains(&search.choose_move(&mut rng)) {
+                    bad += 1;
+                }
+            }
+        }
+        assert_eq!(bad, 0, "stupidity {stupidity}: {bad} of {asked} choices handed the opponent a win in one");
+    }
+}

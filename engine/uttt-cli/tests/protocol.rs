@@ -118,3 +118,26 @@ fn search_settings_are_read_from_the_request() {
     assert_eq!((clamped.rollout_heuristic, clamped.stupidity), (1.0, 100));
     assert_eq!(uttt_cli::search_config(&json!({})).unwrap(), uttt_mcts::SearchConfig::default());
 }
+
+#[test]
+fn a_session_reuses_its_search_when_the_game_goes_on() {
+    let mut session = Networks::default();
+    let mut ask_in = |request: Value| -> Value { serde_json::from_str(&handle(&request.to_string(), &mut session)).unwrap() };
+    let first = ask_in(json!({"moves": [], "iterations": 20000, "seed": 1}));
+    assert_eq!(first["reused"], false, "nothing to reuse yet");
+    let mine = first["move"].as_u64().unwrap();
+    // the opponent replies with the move the search expected most, then the engine is asked again
+    let reply = first["pv"][1].as_u64().unwrap();
+    let second = ask_in(json!({"moves": [mine, reply], "iterations": 5000, "seed": 2}));
+    assert_eq!(second["reused"], true, "{second}");
+    assert_eq!(second["iterations"], 5000, "the budget counts new work");
+    let carried: u64 = second["children"].as_array().unwrap().iter().map(|c| c["visits"].as_u64().unwrap()).sum();
+    assert!(carried > 5000, "the visits found earlier are still there ({carried})");
+    // different settings, reuse switched off, or a new game: a fresh search
+    let third = ask_in(json!({"moves": [mine, reply], "iterations": 1000, "stupidity": 30}));
+    assert_eq!(third["reused"], false, "different settings");
+    let fourth = ask_in(json!({"moves": [mine, reply], "iterations": 1000, "stupidity": 30, "reuse": false}));
+    assert_eq!(fourth["reused"], false, "reuse switched off");
+    let fifth = ask_in(json!({"moves": [], "iterations": 1000, "stupidity": 30}));
+    assert_eq!(fifth["reused"], false, "a new game: the start is not in the tree any more");
+}

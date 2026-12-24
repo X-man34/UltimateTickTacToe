@@ -2,8 +2,10 @@
 // player's own, made in the opponent maker and kept in the browser (localStorage).
 
 import presetFile from './presets.json'
+import calibration from './stupidity-calibration.json'
 
 export type Base = 'plain' | 'bob' | 'frank'
+export type EndCondition = 'iterations' | 'time'
 
 export interface Opponent {
   id: string
@@ -12,16 +14,19 @@ export interface Opponent {
   /** Beginner ... Master for the characters, Custom for the player's own */
   difficulty: string
   blurb: string
-  /** which search it starts from: plain search or one of the policy networks */
+  /** the search method: plain search or one of the policy networks */
   base: Base
   builtIn: boolean
-  /** the search budget of a character: the same strength on every device (custom opponents think for a time instead) */
-  iterations?: number
-  /** think time of a custom opponent; for a character, the most it may take on a slow device */
+  /** stop after a number of iterations (the same strength on every device) or after a time */
+  endCondition: EndCondition
+  iterations: number
+  /** with a time limit: how long to think; with iterations: the most it may take on a slow device */
   thinkSeconds: number
+  /** a bot, or another person at the same device (pass and play) */
+  kind?: 'bot' | 'human'
   /** 0 (full strength) to 100 */
   stupidity: number
-  /** search threads; 0 means "all cores but one" */
+  /** search threads; 0 means all of them */
   threads: number
   /** UCB exploration constant */
   c: number
@@ -35,10 +40,18 @@ export interface Opponent {
 
 export const DEFAULTS = { thinkSeconds: 3, stupidity: 0, threads: 0, c: 1.4, policyC: 2.5, rolloutHeuristic: 0.9, maxNodesMillions: 8 }
 
-export const BASES: { base: Base; label: string; description: string }[] = [
-  { base: 'plain', label: 'Plain search', description: 'Tree search with playouts, no neural network.' },
-  { base: 'bob', label: 'bob network', description: 'Search guided by a policy network trained on 2,007 self-play games.' },
-  { base: 'frank', label: 'frank network', description: 'Search guided by a policy network trained on 2,883 self-play games.' },
+/** the iterations slider: 100 up to what about a minute of plain search gives on all cores (measured in the browser on a
+ * 16-core machine: about 1.3 million iterations a second) */
+export const MIN_ITERATIONS = 100
+export const MAX_ITERATIONS = 75_000_000
+/** the longest an iteration budget may take on a slow device */
+export const ITERATION_TIME_CAP_SECONDS = 120
+
+/** the search methods, weakest first; `strength` (1-3) is what the strength bars show */
+export const BASES: { base: Base; label: string; strength: number; description: string }[] = [
+  { base: 'plain', label: 'Default', strength: 1, description: 'Plain tree search, no neural network.' },
+  { base: 'bob', label: 'Bob AI', strength: 2, description: 'Search guided by a neural network trained on 2,007 games. Stronger than Default.' },
+  { base: 'frank', label: 'Frank AI', strength: 3, description: 'Search guided by a neural network trained on 2,883 games. The strongest; beats Bob AI.' },
 ]
 
 /** the difficulties in order, for the badge colours */
@@ -55,10 +68,26 @@ export const PRESETS: Opponent[] = presetFile.presets.map((p) => ({
   blurb: p.blurb,
   base: p.base as Base,
   builtIn: true,
+  endCondition: 'iterations' as const,
   iterations: p.iterations,
   thinkSeconds: p.maxSeconds,
   stupidity: p.stupidity,
 }))
+
+/** two people taking turns on one device; the first card of the gallery */
+export const FRIEND: Opponent = {
+  ...DEFAULTS,
+  id: 'friend',
+  name: 'A friend',
+  icon: '👥',
+  difficulty: '2 players',
+  blurb: 'Pass and play: two people take turns on this device. No engine involved.',
+  base: 'plain',
+  builtIn: true,
+  kind: 'human',
+  endCondition: 'time',
+  iterations: 0,
+}
 
 const KEY = 'uttt.opponents'
 
@@ -67,7 +96,7 @@ export function loadCustom(): Opponent[] {
     const list = JSON.parse(localStorage.getItem(KEY) ?? '[]') as Partial<Opponent>[]
     return list
       .filter((o) => o && o.id && o.name)
-      .map((o) => ({ ...DEFAULTS, icon: ICONS[0], blurb: '', ...o, difficulty: 'Custom', builtIn: false, iterations: undefined }) as Opponent)
+      .map((o) => ({ ...DEFAULTS, icon: ICONS[0], blurb: '', endCondition: 'time', iterations: 100_000, ...o, difficulty: 'Custom', builtIn: false }) as Opponent)
   } catch {
     return []
   }
@@ -77,8 +106,9 @@ export function saveCustom(list: Opponent[]) {
   localStorage.setItem(KEY, JSON.stringify(list.filter((o) => !o.builtIn)))
 }
 
-/** a custom opponent that starts from `from`: same network and stupidity, thinking for a time instead of a budget */
+/** a custom opponent that starts from `from` (same search method, budget and stupidity) */
 export function newOpponent(from: Opponent): Opponent {
+  if (from.kind === 'human') from = PRESETS[2]
   return {
     ...from,
     id: `custom-${Date.now().toString(36)}`,
@@ -87,12 +117,55 @@ export function newOpponent(from: Opponent): Opponent {
     difficulty: 'Custom',
     blurb: '',
     builtIn: false,
-    iterations: undefined,
     thinkSeconds: from.builtIn ? DEFAULTS.thinkSeconds : from.thinkSeconds,
   }
 }
 
-/** the threads an opponent asks for, given the machine */
+/** the threads an opponent asks for, given the machine (0 = all of them) */
 export function threadsFor(o: Opponent, cores: number): number {
-  return o.threads > 0 ? Math.min(o.threads, cores) : Math.max(1, cores - 1)
+  return o.threads > 0 ? Math.min(o.threads, cores) : cores
+}
+
+/** what the engine is asked: a budget of iterations (with a time cap) or a time */
+export function budget(o: Opponent): { iterations?: number; timeMs: number } {
+  if (o.endCondition === 'iterations') {
+    return { iterations: o.iterations, timeMs: (o.builtIn ? o.thinkSeconds : ITERATION_TIME_CAP_SECONDS) * 1000 }
+  }
+  return { timeMs: o.thinkSeconds * 1000 }
+}
+
+/** a short description of an opponent, for its tooltip */
+export function describe(o: Opponent): string {
+  if (o.blurb) return o.blurb
+  const method = BASES.find((b) => b.base === o.base)?.label ?? o.base
+  const limit = o.endCondition === 'iterations' ? `${formatCount(o.iterations)} iterations a move` : `${o.thinkSeconds} s a move`
+  return `${method}, ${limit}${o.stupidity ? `, stupidity ${o.stupidity}` : ''}.`
+}
+
+export function formatCount(n: number): string {
+  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)} million`
+  if (n >= 10_000) return `${Math.round(n / 1000)}k`
+  return n.toLocaleString('en')
+}
+
+/** the measured strength curve of the stupidity slider (tools/calibrate_stupidity.sh), smoothed: score against the same bot at
+ * full strength, 0 to 1, never rising with the slider; stupidity 0 is an even match by definition */
+const STRENGTH: [number, number][] = (() => {
+  const points = calibration.points.map((p) => [p.stupidity, p.score] as [number, number]).sort((a, b) => a[0] - b[0])
+  const curve: [number, number][] = [[0, 0.5]]
+  for (const [s, score] of points) {
+    if (s === 0) continue
+    curve.push([s, Math.min(score, curve[curve.length - 1][1])])
+  }
+  return curve
+})()
+
+/** how a bot at this stupidity fares against itself at 0, as a share of points (about, rounded to 5%) */
+export function strengthAt(stupidity: number): number {
+  for (let i = 1; i < STRENGTH.length; i++) {
+    const [s0, v0] = STRENGTH[i - 1]
+    const [s1, v1] = STRENGTH[i]
+    if (stupidity <= s1) return v0 + ((stupidity - s0) / (s1 - s0)) * (v1 - v0)
+  }
+  return STRENGTH[STRENGTH.length - 1][1]
 }

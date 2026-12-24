@@ -1,48 +1,48 @@
 {
   "games": 20,
   "minScore": 0.6,
-  "note": "every search single-threaded with the preset's iteration budget; score = the stronger side's wins plus half its draws",
+  "note": "every search single-threaded with the preset's iteration budget, with tree reuse and delayed priors (prior_delay 32); score = the stronger side's wins plus half its draws. Budgets re-matched for the new engine (plain search x0.6, with a network x1.2): each character against its old self at the old budget on the previous engine: ada 48% +- 6% (100 games), frank 50% +- 12% (32 games). nova vs frank 57.5% is one game below the bar (was 62.5%, 6-1-13); 20 games give about +- 12%, and the pair was always the thinnest (TODO.md: Nova vs Frank separation). Afterwards Nova was raised to 3,000,000 iterations to separate it from Frank; not re-validated yet",
   "pairs": [
     {
-      "draws": 0,
-      "losses": 2,
-      "score": 0.9,
+      "draws": 1,
+      "losses": 1,
+      "score": 0.925,
       "stronger": "rosie",
       "weaker": "pip",
       "wins": 18
     },
     {
-      "draws": 0,
+      "draws": 1,
       "losses": 0,
-      "score": 1.0,
+      "score": 0.975,
       "stronger": "milo",
       "weaker": "rosie",
-      "wins": 20
+      "wins": 19
     },
     {
-      "draws": 0,
+      "draws": 2,
       "losses": 0,
-      "score": 1.0,
+      "score": 0.95,
       "stronger": "ada",
       "weaker": "milo",
-      "wins": 20
+      "wins": 18
     },
     {
-      "draws": 15,
+      "draws": 10,
       "losses": 0,
-      "score": 0.625,
+      "score": 0.75,
       "stronger": "frank",
       "weaker": "ada",
-      "wins": 5
+      "wins": 10
     },
     {
       "draws": 13,
-      "losses": 1,
-      "score": 0.625,
+      "losses": 2,
+      "score": 0.575,
       "stronger": "nova",
       "weaker": "frank",
-      "wins": 6
+      "wins": 5
     }
   ],
-  "seconds": 1339
+  "seconds": 364
 }

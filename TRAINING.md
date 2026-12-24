@@ -1,129 +1,134 @@
 # Training the neural networks
 
-This is the guide to making the engine's neural networks: how the pieces fit, how to run everything with one command, and
-how to tell whether the result is any good. (`CLAUDE.md` has the short version for working on the code.)
+How the engine's networks are made, how to run the pipeline, how to read what it produces, and how to put a better network
+into the game. (CLAUDE.md has the short version; `engine/FORMATS.md` the file formats.)
 
 ## The idea in two minutes
 
-The engine plays by **Monte Carlo Tree Search (MCTS)**: it tries thousands of lines of play and keeps statistics on which
-first move works out best. Two things in that search can be replaced by a neural network:
+The engine plays by **Monte Carlo Tree Search**: it tries many lines of play and keeps statistics on which move works out
+best. A **policy network** makes it smarter: for every position it says which moves look promising (a probability for each of
+the 81 cells), so the search looks at those first. A value network (a guess of who is winning, instead of playing quick random
+games to the end) exists too, but has never beaten plain playouts; the pipeline trains only policy networks.
 
-| Network | What it replaces | What it answers |
-|---|---|---|
-| **Value network** | the random "rollout" that plays a position out to the end to see who wins | "How good is this position for the player to move?" A number from -1 (lost) to +1 (won) |
-| **Policy network** | trying all moves equally at first | "Which moves look promising?" A probability for each of the 81 cells |
+The current policy network is **frank** (trained on 2,883 self-play games); **bob** is the older, smaller-data one. Frank,
+Nova and Ada on the website use them.
 
-**Current status: only the policy network helps.** Trained on about 2,000 self-play games it beat plain search (7 wins,
-0 losses, 9 draws in 16 games at 1 s per move). The value network, even trained on the search's own opinion of positions, still
-loses clearly to plain rollouts, so the pipeline trains only the policy network unless you pass `--with-value`.
-
-The networks only help if they make the search **stronger for the same thinking time**. A network call costs time that
-the search could have spent on more rollouts, so a network has to be *good* as well as *fast*. Inference is plain Java
-(`FastNetwork`, about 25 microseconds per call, so a value-network search runs about as many iterations per second as plain
-search). Whether the networks are good enough is what the evaluation step measures.
-
-## The pipeline
+The loop that improves a network:
 
 ```
- 1. SELF-PLAY            2. TRAINING                3. EVALUATION
- engine plays itself  -> PyTorch learns from  ->    engine + networks play
- and saves every         those games                 plain search; count wins
- position                
- data/selfplay/<name>/   data/models/<name>/         data/models/<name>/eval.txt
+ 1. SELF-PLAY               2. TRAINING                     3. EVALUATION
+ the engine with frank  ->  PyTorch learns to predict  ->  each new network plays frank,
+ plays itself and saves     where the search spent its      same time a move, same machine
+ every position             effort, in several shapes
+ data/selfplay/<name>/      data/models/<name>/<variant>/   data/models/<name>/results.txt
 ```
 
-1. **Self-play** (Java, `SelfPlayGenerator`). The plain engine plays against itself with a short thinking time. For every
-   position it saves: the position, how the search spread its effort over the moves (becomes the policy target), how the game
-   finally ended (value target 1), and what the search itself thought of the position (value target 2, less noisy than a
-   single game result). The first 8 moves of each game are chosen randomly in proportion to the search effort, so the games
-   do not all look alike.
-2. **Training** (Python, `tools/train/train.py`). Trains the policy network (and the value network with `--with-value`). 15% of the *games* (not
-   positions, because positions from one game look alike) are held back to check the networks on data they have not seen.
-   Every position is shown in a random one of the 8 board symmetries (rotations and mirrors), which multiplies the data by 8.
-   It keeps the weights of the best epoch.
-3. **Evaluation** (Java, `EngineMatch`). The engine with the networks plays plain search, alternating colours. By default it tests the policy
-   network only (with `--with-value`: both networks, only the value network, only the policy network). This is the only measure
-   that really matters.
+1. **Self-play** (`uttt-cli selfplay`, Rust). For every position it saves: the position, how the search spread its visits over
+   the moves (what the policy network learns to predict), how the game ended, and what the search thought of the position.
+   The first 8 moves of each game are drawn in proportion to the visits, so games differ. The search uses frank, so the data
+   comes from a stronger player than the network was trained on: that is how each round can improve on the last.
+2. **Training** (`tools/train/train.py`, PyTorch). 15% of the *games* are held back to check the network on positions it has
+   not seen; every position is shown in a random one of the 8 board symmetries. The best epoch is kept.
+3. **Evaluation** (`uttt-cli versus`). Each new network plays frank, both with the same engine, the same think time a move
+   and one thread each. A bigger network is slower per call, so equal *time* measures what counts: strength for the time.
 
 ## Running it
 
 ```
-tools/pipeline.sh                      # 30 minutes of self-play, then train, then a 16 games-per-variant evaluation
-tools/pipeline.sh --minutes 60 --name big   # a longer run with a name you choose
-tools/pipeline.sh --name big --minutes 30   # run it again later: the NEW games are ADDED to data/selfplay/big
-tools/pipeline.sh --name big --skip-generate --epochs 100   # retrain on the data you already have
-tools/pipeline.sh --help               # all options
+tools/policy_pipeline.sh --smoke                     # the whole pipeline in under a minute: check that everything works
+nohup tools/policy_pipeline.sh --name overnight1 > overnight1.out 2>&1 &   # the real run, about 8 hours
+tail -f overnight1.out                               # watch it (Ctrl+C stops watching, not the run)
+tools/policy_pipeline.sh --name overnight1 --skip-selfplay   # train and evaluate again on the same games
+tools/policy_pipeline.sh --help                      # all options
 ```
 
-It works on Linux, macOS and WSL. You need JDK 22 (under WSL with only an older Linux JDK it uses a Windows JDK, see
-`WIN_JAVA_HOME`) and [`uv`](https://docs.astral.sh/uv/). The first training run downloads PyTorch (CPU build, a few hundred MB).
-Do not run other heavy things at the same time: self-play and the evaluation matches use all the cores, and a busy machine
-makes the evaluation unfair to whichever side is slower.
+Defaults (tuned for this 16-core machine and an 8 hour night):
 
-Options you are most likely to touch:
-
-| Option | Default | Meaning |
+| Setting | Default | Meaning |
 |---|---|---|
-| `--minutes` | 30 | how long self-play runs (a finished game is always completed first) |
-| `--seconds` | 0.4 | thinking time per move during self-play. Shorter = more games but noisier labels |
-| `--lr`, `--wd` | 0.0005, 0.3 | learning rate and weight decay. A high weight decay keeps the network from memorising the games |
-| `--with-value` | off | also train and evaluate the value network |
-| `--epochs` | 60 | training stops earlier if the held-out score stops improving |
-| `--eval-games` | 16 | games per variant. Few games means a lot of luck, 16 is only a rough signal |
+| `--hours` | 8 | the time budget; self-play gets what training (~50 min) and evaluation (~25 min) leave |
+| `--games` | 4000 | self-play games (fewer if the time runs out first; a game in progress is always finished) |
+| `--iterations` | 500000 | search per self-play move (5x what quick engine checks use; 16 games of half that took 78 s) |
+| `--eval-games` | 100 | games per variant against frank |
+| `--eval-ms` | 500 | time a move in the evaluation |
 
-## What you get
+The variants trained (edit `VARIANTS` at the top of the script to change them):
 
-In `data/models/<name>/`:
+| Name | Convolution channels | Hidden layers | Notes |
+|---|---|---|---|
+| `base` | 16 | 256 | frank's shape, retrained on the new data |
+| `small` | 8 | 128 | a quarter of the weights: faster calls, less capacity |
+| `wide` | 32 | 512 | four times the weights: more capacity, slower calls |
+| `deep` | 16 | 256, 256 | one more hidden layer |
+| `mlp` | none | 512, 256 | no convolution: the 324 inputs go straight into dense layers |
 
-* `policyNetwork.uttn` (and `valueNetwork.uttn` with `--with-value`): the networks (`.uttn` is a small binary format, described in `FastNetwork.java`)
-* `evaluator.zip`: an engine configuration with the network(s) inside. `EngineMatch` loads it; the game's *Custom* player
-  can use it too
-* `train.log`: the training numbers; `eval.txt`: the match results
+All use the training settings that won the earlier sweep: learning rate 0.002, weight decay 0.1, halving the learning rate when
+the validation loss stalls, stopping after 12 epochs without improvement.
+
+Python: the script uses `$PYTHON` if set, else `~/.cache/uttt-venv-pypi/bin/python` (PyPI PyTorch; on this machine the
+PyTorch CPU index is unreachable), else `uv run` with `tools/train`'s project. Self-play needs no Python.
+
+Data: a game of ~70 positions is about 110 KB; 4000 games are about 450 MB (git-ignored under `data/selfplay/`). Logs stay small:
+`pipeline.log` plus one `train.log` per variant, a few hundred lines each.
 
 ## Reading the results
 
-**Training log**
+`data/models/<name>/results.txt`, one line per variant:
 
-(The `value:` lines only appear with `--with-value`.)
+```
+variant conv    hidden     val-loss   top-1   score against Frank (draws count half)
+base    16      256          1.7700   0.445   31 wins, 18 losses, 51 draws: 56% ± 6% (95%) -> A is stronger
+```
 
-* `value: validation MSE ... (predicting the training mean: ...)`: the first number must be clearly lower than the second. If it
-  is not, the network learned nothing about positions it has not seen. Lower is better; 0 is perfect, about 0.4 is "no idea".
-* `sign accuracy on decided games`: how often the network gets the winner right. 50% is a coin flip.
-* `correlation with the search value`: how closely the network agrees with the search's own opinion. Near 0 is useless.
-* `policy: validation cross entropy ... (uniform over playable cells: ...)`: must be below the second number, which is what
-  you get by guessing every playable move equally likely.
-* `top-1 agreement`: how often the network's favourite move is the move the search liked most (chance is about 17-20%).
+- **val-loss**: the validation cross entropy, how surprised the network is by where the search spent its effort on positions
+  it never saw. Lower is better; `train.log` also prints what uniform guessing over the playable cells would score. Only compare
+  losses of networks trained on the **same** games.
+- **top-1**: how often the network's favourite move is the search's most visited one.
+- **score against Frank**: what counts. Above 50% with the whole ± range above 50% ("A is stronger") means the variant beats
+  frank at equal time; "no clear difference" means more games are needed (100 games give about ± 6%).
 
-**Evaluation**: `Result: new engine 9 - plain engine 5 (2 draws)` is wins for the engine with networks, wins for plain search
-and draws. With 16 games the noise is large, so treat anything within a few games of even as "no difference" and
-re-run with `--eval-games 40` before believing a small edge. If the networks do not win, the usual cure is **more data** (run
-the pipeline again with the same `--name`) rather than a different setting.
+A lower loss usually, but not always, means a stronger player: a big network that predicts better can still lose at equal
+time because each call is slower. Trust the games.
 
-## Putting a network into the game
+## Putting a better network into the game
 
-The game lists every network in `src/main/resources/com/hottes/caleb/ultimateticktacktoe/networks/` as an opponent in the
-"Opponent" menu of a computer player, after EASY, MEDIUM and HARD. The first one is **bob**, the policy-only network from
-`data/models/bob`; the second is **frank** (`data/models/frank`, trained on more games, unbeaten by bob in 8 games). To add another: copy its `evaluator.zip` into that folder and add an entry (`name`, `file`,
-`description`) to `networks.json` there. The zip carries the search settings the opponent plays with (thinking time,
-threads); `write_evaluator_zip` in `tools/train/uttt_model.py` sets them. Bob thinks for 10 seconds with all cores, like HARD.
+When a variant clearly beats frank:
+
+1. **Confirm** with more games and another think time, e.g.
+   `engine/target/release/uttt-cli versus --a engine/target/release/uttt-cli --b engine/target/release/uttt-cli --games 200 --time-ms 1000 --a-extra '{"policy":"<new>.uttn"}' --b-extra '{"policy":"data/models/frank/policyNetwork.uttn"}'`.
+2. **Name it** and keep it: `data/models/<newname>/policyNetwork.uttn` (plus its `train.log` and `results.txt`).
+3. **Website:** add it to `web/public/networks/networks.json` (the build copies `data/models/<name>/policyNetwork.uttn`), give
+   it a search method in the opponent maker (`BASES` in `web/src/lib/opponents.ts`) and, if it replaces frank, point the
+   characters that use frank (Frank, Nova) at it in `web/src/lib/presets.json`.
+4. **Re-tune and re-check:** revisit the prior delay (`prior_delay` in `engine/uttt-mcts/src/search.rs`, see TODO.md), then
+   re-match the characters so their difficulty stays where it is (TODO.md, "Stronger and faster engine") and re-run
+   `uttt-cli tournament web/src/lib/presets.json`.
+5. **Java desktop app** (while it exists): it loads networks from evaluator zips in
+   `src/main/resources/.../networks/` (`tools/train/uttt_model.py write_evaluator_zip` makes one).
+6. **Next round:** self-play with the new network (`--policy` in `uttt-cli selfplay`; the pipeline uses frank, change `FRANK`
+   at its top) and repeat.
 
 ## Where things live
 
 | What | Where |
 |---|---|
-| Self-play generator | `src/main/java/.../machinelearning/SelfPlayGenerator.java` |
-| Game file format (`game_<id>.utg`) | `TrainingData.java`, mirrored in `tools/train/uttt_data.py` |
-| Board -> numbers | `BoardEncoder.java` (the only place input is built) |
-| Network model and training | `tools/train/uttt_model.py`, `tools/train/train.py` |
-| Java inference | `FastNetwork.java` |
-| Strength matches | `src/test/.../benchmark/EngineMatch.java` (`./gradlew engineMatch`) |
-| Speed numbers | `./gradlew inferenceBenchmark` |
+| Self-play | `engine/uttt-cli/src/selfplay.rs` (`uttt-cli selfplay --help`) |
+| The pipeline | `tools/policy_pipeline.sh` |
+| Formats: network input, `.uttn`, `.utg` | `engine/FORMATS.md` |
+| Network model and training | `tools/train/uttt_model.py`, `tools/train/train.py`, `tools/train/uttt_data.py` |
+| Inference in the engine | `engine/uttt-nn/` |
+| Matches between engines or settings | `uttt-cli versus`, `tools/engine_check.sh`, `uttt-cli tournament` |
 
 ## Rules worth knowing
 
-* The networks always see the board **from the point of view of the player to move**. Never build network input anywhere but
-  `BoardEncoder`.
-* Java and Python must agree on the board symmetries and the weight layout. `SymmetryGoldenTest` and `FastNetworkGoldenTest`
-  fail if they drift apart; if you change the network shape in Python, re-run `tools/train/make_golden.py` to update the test
-  fixtures (see its docstring).
-* Old data (`data/selfplay/run1*`) and models are kept for reference; version-1 game files (no search value) still load.
+- Networks always see the board **from the point of view of the player to move**. Build network input only with the encoder
+  (`uttt-core`'s `encode`, Java `BoardEncoder`).
+- Rust, Java and Python must agree on the symmetries and the weight layout; the golden tests fail if they drift
+  (`engine/FORMATS.md` lists them). If you change how networks are exported, re-run `tools/train/make_golden.py`.
+- Split training data by game, never by position.
+
+## The older Java pipeline
+
+`tools/pipeline.sh` does the same loop with the Java engine (plain-search self-play through `./gradlew selfPlay`, Java
+`EngineMatch` evaluation). It needs a working Gradle build and is superseded by `tools/policy_pipeline.sh`; it goes when the
+Java app is retired.

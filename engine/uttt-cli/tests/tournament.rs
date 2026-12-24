@@ -44,3 +44,21 @@ fn the_stronger_side_plays_both_colours_and_milo_beats_pip() {
     assert_eq!(r.wins + r.losses + r.draws, 10);
     assert!(r.score() >= 0.8, "Milo should crush Pip: {r:?}");
 }
+
+/// the calibrated slider, cheaply: against the same bot at full strength, stupidity 75 scores clearly below stupidity 25.
+/// The full curve is measured by tools/calibrate_stupidity.sh (web/src/lib/stupidity-calibration.json).
+#[test]
+fn more_stupidity_means_a_weaker_bot() {
+    let bot = |id: &str, stupidity: u32| Contender {
+        id: id.into(),
+        name: id.into(),
+        iterations: 3_000,
+        config: uttt_mcts::SearchConfig { stupidity, ..Default::default() },
+        policy: None,
+    };
+    let full = bot("full", 0);
+    let pairs = vec![(bot("s25", 25), full.clone()), (bot("s75", 75), full)];
+    let results = run(&pairs, 40, 8, &|_, _| {});
+    let (s25, s75) = (results[0].score(), results[1].score());
+    assert!(s25 - s75 >= 0.15, "stupidity 25 scored {s25:.2}, stupidity 75 {s75:.2}");
+}
