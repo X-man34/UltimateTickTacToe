@@ -5,25 +5,18 @@ and `web/README.md` for what exists. The Java desktop app still works but is to 
 
 ## Ship the website
 
-- **First deploy.** `.github/workflows/web.yml` builds, tests and runs `netlify deploy`, but has never run. Add the repository
-  secrets `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID`, push, and fix whatever the first run finds. Point the subdomain at the
-  Netlify site.
+- **First deploy.** `.github/workflows/web.yml` failed on every run: `engine/uttt-wasm/build.sh` had lost its executable bit
+  ("Permission denied"). Fixed (the bits are back, the build calls it through `bash`, and a first step checks the bits), and
+  the deploy step could never run (its `if` read a variable only that step defined); it now runs when the secrets exist. A
+  clean clone passes every step here. Still to do: check the next run on GitHub, add the repository secrets
+  `NETLIFY_AUTH_TOKEN` and `NETLIFY_SITE_ID` if they are not there, and point the subdomain at the Netlify site.
 - **Other browsers and devices.** Only headless Chrome is tested. Check Firefox, Safari (desktop and iPhone) and an Android
   phone: cross-origin isolation, the threaded engine, the single-threaded fallback, and that a 1 GB shared memory reservation is
   accepted (lower `--max-memory` in `engine/uttt-wasm/build.sh` if not).
-- **Mobile layout.** The board and sidebar wrap, but nothing was designed for a phone: touch targets, the tooltip on cards (no
-  hover on touch), the game over banner on a small screen.
-- **Before pushing:** the commits since `e142a16` were made as `me <me@localhost.localdomain>` (the machine's git identity);
-  amend the author if they should be yours.
-
-## Stronger and faster engine
-
-Judge each change with `tools/engine_check.sh` (equal iterations for smarter iterations, `--time` for speed-ups); re-match
-the characters (`web/src/lib/presets.json`) once a batch is done, since smarter iterations make every character stronger:
-each character on the new engine against its old settings on the old engine (`uttt-cli versus --a-extra/--b-extra`, the old
-build is cached in `~/.cache/uttt-baseline/<commit>/`), aiming at 50%.
-
-**Done** (numbers worth keeping):
+- **Mobile layout.** Up to 700 px wide the page is a phone layout: a top bar (menu button, opponent, status), the board as big as
+  the screen allows with its bar and buttons, everything else in a menu that slides in from the left. Checked in emulated
+  phones (390, 375 and 360 px wide; e2e checks it); not yet on a real phone. Landscape phones wider than 700 px get the
+  desktop layout, which may need its own look.
 - *Tree reuse* between moves, with trimming once the node pool is half full: 60% +- 6% against no reuse (plain, 100k
   iterations, 100 games), 57% +- 4% with Frank. A re-root with compaction of a 6.6M-node tree took 275 ms natively, so
   compaction runs only when needed.
@@ -31,13 +24,16 @@ build is cached in `~/.cache/uttt-baseline/<commit>/`), aiming at 50%.
   Search speed with Frank, one thread: 84k iterations/s at delay 0, 183k at 8, 211k at 16, 234k at 32, 262k at 64. At equal
   time against delay 0 (0.5 s a move, 100 games): 54% (8), 56% (16), 61% (32), 58% (64), 62% (128). Per iteration it is
   weaker: the new engine with Frank needs ~1.2x the iterations of the old one to match it (plain search only ~0.6x).
-- *Characters re-matched* after both: Pip 180, Rosie 1,200, Milo 11,000, Ada 120,000, Frank 480,000, Nova 3,000,000 (raised from 1,800,000 after the ladder below, untested)
-  iterations (was 300 / 2,000 / 15,000 / 100,000 / 400,000 / 1,500,000). Checked against their old selves: 51, 51, 49, 48%;
-  Frank and Nova follow the network factor (see `web/src/lib/presets-validation.json` for the ladder).
+- *Characters re-matched* after both: Pip 180, Rosie 1,200, Milo 11,000, Ada 120,000, Frank 480,000 iterations (was 300 /
+  2,000 / 15,000 / 100,000 / 400,000). Checked against their old selves: 51, 51, 49, 48%; Frank follows the network factor.
+- *Nova* now uses Eugene (a route policy, see "Training") with 3,000,000 iterations, `policyC` 3.5, `rolloutHeuristic` 0.75,
+  `growingExploration` 1.0 and 8M nodes. The full ladder (all 15 pairs, `--pairs all`) passes; Nova beats Frank 80% (12-0-8),
+  where Frank-guided Nova only managed 57.5%. Ladder in `web/src/lib/presets-validation.json`.
 
 **Still to do**, roughly in order of value:
-- **Revisit `prior_delay` after retraining the policy network.** The delay was tuned for Frank; a better (or bigger, or
-  differently shaped) network may deserve to be asked earlier or later. Re-run the sweep (0, 8, 16, 32, 64, 128 at equal time
+- **Revisit `prior_delay` for Eugene.** The delay (32) was tuned for Frank; Eugene is a different kind of network (much
+  smaller, scores only the legal moves), so it may deserve to be asked earlier or later. `tools/train/policy_match.py
+  --prior-delay N` tries a delay for the candidate only. Re-run the sweep (0, 8, 16, 32, 64, 128 at equal time
   with `tools/engine_check.sh --network <name> --time 500`).
 - **Node memory in the browser:** measure how often `treeFull` happens (the browser caps the tree at 8M nodes; 8 s of Nova
   analysis at ~1.3M iterations/s can fill it). If it does: expand a node on its k-th visit instead of the 2nd, or trim more
@@ -55,9 +51,6 @@ build is cached in `~/.cache/uttt-baseline/<commit>/`), aiming at 50%.
   parallelism. Goal 11-12x.
 - **Search tuning:** first-play urgency (an unvisited move counts as 0 in PUCT; "a bit worse than the parent" is the usual
   fix), and tournaments for `policy_c` (2.5), C (1.4) and the playout heuristic (90%).
-- **Separate Nova from Frank more clearly** (6 wins, 1 loss, 13 draws in 20 games before the re-match, 5-2-13 = 57.5% after it,
-  below the 60% bar: probably stronger, not proven). Nova's budget is now 3,000,000 (was 1,800,000); re-run the ladder to
-  confirm (`uttt-cli tournament web/src/lib/presets.json --games 20`), with more games for this pair if it is still close.
 
 ## Training and self-play (phase 6 of the port)
 
@@ -67,17 +60,20 @@ parallel (`base` 16/256, `small` 8/128, `wide` 32/512, `deep` 16/256,256, `mlp` 
 against Frank at equal time (0.5 s a move, 100 games). `--smoke` runs it all in under a minute. Measured here: 16 games of
 250k iterations a move took 78 s on 16 cores (with other work running); 15 of 16 were draws, which is normal at this level.
 
-- **After the overnight run:** if a variant beats Frank clearly, confirm with more games (and at other think times), then make
-  it the new network: `data/models/<name>/`, `web/public/networks/networks.json`, the characters that use Frank, and the
-  Java bundled `frank.zip` if the desktop app is still around. Then revisit `prior_delay` (above) and re-match the characters.
+- **The overnight run (`overnight1`, done):** 4,000 games. None of the five v1 shapes separated from Frank (base 52%, small 46%,
+  wide 48%, deep 52%, mlp 52%; `data/models/overnight1/results.txt`). A route policy trained by hand on the same games,
+  Eugene, did: 69%, 66% and 60.5% in three 100-game matches; it now guides Nova. Its exact training command was not recorded
+  (`tools/train/train_route.py` with its defaults gives the same shape); the trainers now write `command.txt`.
+- **Route networks in the pipeline:** `tools/policy_pipeline.sh` still trains only v1 shapes. Add route variants (rounds 0
+  and 1-2, a few hidden sizes) and self-play with Eugene instead of Frank (`FRANK` at the top of the script).
+- **Frank the character** still uses the Frank network; a weaker Eugene budget could replace it if that plays better for the
+  same strength (re-match it to score like Frank does now).
 - **Value network:** it lost before (trained on plain-search data). With much stronger self-play data it may be worth another
   try (`train.py --with-value`, and a `value` in the engine requests).
 - **Iterate:** self-play with the new network, train, evaluate; a new network replaces the old one only if it wins.
 - `tools/pipeline.sh` (the Java pipeline) is superseded; remove it with the Java app.
 - Training augmentation is NumPy loops per epoch; vectorise if the data grows 10x. One file per game is fine up to tens of
   thousands of games; pack into shards beyond that.
-- **File formats as specs:** the network input (`uttt-core` docs), `.uttn` (`uttt-nn` docs) and `.utg` (`uttt-cli`
-  `selfplay.rs` and Java `TrainingData`) deserve short language-neutral documents; the golden tests are the proof.
 
 ## Retire the Java app
 
@@ -89,7 +85,11 @@ versions this machine could not download (javafx-plugin 0.0.13, jlink 2.25.0).
 
 ## Website features
 
-- **Thinking indicator:** a countdown or progress ring for the bot's think time.
+- **Online games: check the public relays and a real game.** `cd web && npm run relays` (needs internet; this machine has
+  none) checks that the relays in `src/online/relays.json` pass our events on; replace any that fail. Then a game between a
+  phone and a computer on a Netlify preview. Later, if public relays prove unreliable: a Netlify Functions mailbox behind
+  the same `Transport` interface as a fallback.
+
 - **Move list:** the moves of the game with names; click one to look at that position; redo as well as undo.
 - **Hint and analysis against bots:** "what would Nova play here?" for the player, and the move verdicts of two-player
   analysis also in games against a bot.

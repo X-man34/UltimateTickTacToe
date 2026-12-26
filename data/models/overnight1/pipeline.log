@@ -1,0 +1,129 @@
+[16:23:03] === overnight1: 8 h budget on 24 cores (self-play at most 410 min, training ~50, evaluation ~20) ===
+[16:23:03] building the engine
+tools/policy_pipeline.sh: line 75: cargo: command not found
+[16:28:26] === overnight1: 8 h budget on 24 cores (self-play at most 410 min, training ~50, evaluation ~20) ===
+[16:28:26] building the engine
+[16:28:34] 1/3 self-play: 4000 games, 500000 iterations a move with Frank's network -> data/selfplay/overnight1
+self-play into data/selfplay/overnight1: 4000 games from id 1, 500000 iterations a move, 1 thread(s) a game, 24 games at a time, network: yes, stops starting games after 410 min
+     80/4000 games     4715 positions  X 20 O 5 draws 55  3 s/game  elapsed 0:04:15  left at most 3:28:43
+    160/4000 games     9415 positions  X 39 O 7 draws 114  3 s/game  elapsed 0:07:44  left at most 3:05:58
+    240/4000 games    14148 positions  X 56 O 7 draws 177  3 s/game  elapsed 0:11:26  left at most 2:59:10
+    320/4000 games    18822 positions  X 73 O 8 draws 239  3 s/game  elapsed 0:15:03  left at most 2:53:15
+    400/4000 games    23530 positions  X 94 O 8 draws 298  3 s/game  elapsed 0:18:42  left at most 2:48:18
+    480/4000 games    28288 positions  X 111 O 11 draws 358  3 s/game  elapsed 0:22:18  left at most 2:43:32
+    560/4000 games    33030 positions  X 132 O 12 draws 416  3 s/game  elapsed 0:25:58  left at most 2:39:31
+    640/4000 games    37705 positions  X 146 O 14 draws 480  3 s/game  elapsed 0:29:37  left at most 2:35:30
+    720/4000 games    42457 positions  X 162 O 14 draws 544  3 s/game  elapsed 0:33:08  left at most 2:30:56
+    800/4000 games    47200 positions  X 186 O 16 draws 598  3 s/game  elapsed 0:36:40  left at most 2:26:42
+    880/4000 games    51925 positions  X 205 O 17 draws 658  3 s/game  elapsed 0:40:27  left at most 2:23:26
+    960/4000 games    56698 positions  X 225 O 17 draws 718  3 s/game  elapsed 0:44:00  left at most 2:19:20
+   1040/4000 games    61485 positions  X 240 O 18 draws 782  3 s/game  elapsed 0:47:44  left at most 2:15:51
+   1120/4000 games    66176 positions  X 253 O 18 draws 849  3 s/game  elapsed 0:51:22  left at most 2:12:07
+   1200/4000 games    70842 positions  X 268 O 21 draws 911  3 s/game  elapsed 0:54:50  left at most 2:07:57
+   1280/4000 games    75562 positions  X 289 O 21 draws 970  3 s/game  elapsed 0:58:28  left at most 2:04:15
+   1360/4000 games    80261 positions  X 303 O 24 draws 1033  3 s/game  elapsed 1:02:04  left at most 2:00:29
+   1440/4000 games    84929 positions  X 319 O 26 draws 1095  3 s/game  elapsed 1:05:46  left at most 1:56:55
+   1520/4000 games    89672 positions  X 333 O 27 draws 1160  3 s/game  elapsed 1:09:19  left at most 1:53:06
+   1600/4000 games    94392 positions  X 346 O 28 draws 1226  3 s/game  elapsed 1:13:00  left at most 1:49:30
+   1680/4000 games    99080 positions  X 370 O 29 draws 1281  3 s/game  elapsed 1:16:32  left at most 1:45:42
+   1760/4000 games   103846 positions  X 385 O 31 draws 1344  3 s/game  elapsed 1:20:07  left at most 1:41:58
+   1840/4000 games   108564 positions  X 400 O 31 draws 1409  3 s/game  elapsed 1:23:43  left at most 1:38:17
+   1920/4000 games   113394 positions  X 415 O 31 draws 1474  3 s/game  elapsed 1:27:12  left at most 1:34:28
+   2000/4000 games   118133 positions  X 432 O 32 draws 1536  3 s/game  elapsed 1:31:02  left at most 1:31:02
+   2080/4000 games   122820 positions  X 444 O 32 draws 1604  3 s/game  elapsed 1:34:29  left at most 1:27:13
+   2160/4000 games   127542 positions  X 459 O 32 draws 1669  3 s/game  elapsed 1:38:14  left at most 1:23:41
+   2240/4000 games   132203 positions  X 477 O 35 draws 1728  3 s/game  elapsed 1:41:47  left at most 1:19:58
+   2320/4000 games   136811 positions  X 495 O 38 draws 1787  3 s/game  elapsed 1:45:10  left at most 1:16:09
+   2400/4000 games   141532 positions  X 511 O 38 draws 1851  3 s/game  elapsed 1:48:54  left at most 1:12:36
+   2480/4000 games   146307 positions  X 527 O 38 draws 1915  3 s/game  elapsed 1:52:36  left at most 1:09:00
+   2560/4000 games   150999 positions  X 549 O 40 draws 1971  3 s/game  elapsed 1:56:14  left at most 1:05:23
+   2640/4000 games   155689 positions  X 567 O 40 draws 2033  3 s/game  elapsed 1:59:51  left at most 1:01:44
+   2720/4000 games   160357 positions  X 586 O 42 draws 2092  3 s/game  elapsed 2:03:17  left at most 0:58:01
+   2800/4000 games   165093 positions  X 607 O 43 draws 2150  3 s/game  elapsed 2:06:56  left at most 0:54:24
+   2880/4000 games   169857 positions  X 622 O 43 draws 2215  3 s/game  elapsed 2:10:42  left at most 0:50:50
+   2960/4000 games   174547 positions  X 645 O 45 draws 2270  3 s/game  elapsed 2:14:29  left at most 0:47:15
+   3040/4000 games   179359 positions  X 665 O 48 draws 2327  3 s/game  elapsed 2:17:59  left at most 0:43:34
+   3120/4000 games   184050 positions  X 680 O 50 draws 2390  3 s/game  elapsed 2:21:46  left at most 0:39:59
+   3200/4000 games   188725 positions  X 695 O 50 draws 2455  3 s/game  elapsed 2:25:13  left at most 0:36:18
+   3280/4000 games   193466 positions  X 715 O 51 draws 2514  3 s/game  elapsed 2:28:51  left at most 0:32:40
+   3360/4000 games   198178 positions  X 733 O 52 draws 2575  3 s/game  elapsed 2:32:18  left at most 0:29:00
+   3440/4000 games   202893 positions  X 751 O 54 draws 2635  3 s/game  elapsed 2:36:07  left at most 0:25:24
+   3520/4000 games   207666 positions  X 774 O 55 draws 2691  3 s/game  elapsed 2:39:33  left at most 0:21:45
+   3600/4000 games   212391 positions  X 795 O 55 draws 2750  3 s/game  elapsed 2:43:11  left at most 0:18:07
+   3680/4000 games   217190 positions  X 810 O 55 draws 2815  3 s/game  elapsed 2:46:50  left at most 0:14:30
+   3760/4000 games   221949 positions  X 823 O 56 draws 2881  3 s/game  elapsed 2:50:28  left at most 0:10:52
+   3840/4000 games   226697 positions  X 835 O 57 draws 2948  3 s/game  elapsed 2:54:11  left at most 0:07:15
+   3920/4000 games   231456 positions  X 854 O 58 draws 3008  3 s/game  elapsed 2:57:51  left at most 0:03:37
+   4000/4000 games   236165 positions  X 871 O 58 draws 3071  3 s/game  elapsed 3:01:08  left at most 0:00:00
+done: 4000 games, 236165 positions (X 871 O 58 draws 3071)
+[19:29:45] self-play finished after 3:01: 4000 games, 376M
+[19:29:57] 2/3 training 5 variants in parallel (4 threads each)
+[19:42:34]   base: policy: validation cross entropy 1.3864, best epoch 88, top-1 agreement 0.481
+[19:42:34]   small: policy: validation cross entropy 1.4466, best epoch 57, top-1 agreement 0.448
+[19:47:28]   wide: policy: validation cross entropy 1.3668, best epoch 57, top-1 agreement 0.494
+[19:47:28]   deep: policy: validation cross entropy 1.3721, best epoch 81, top-1 agreement 0.486
+[19:47:28]   mlp: policy: validation cross entropy 1.4809, best epoch 74, top-1 agreement 0.428
+[19:47:28] training finished after 3:19
+[19:47:28] 3/3 evaluation: each variant against Frank, 500 ms a move, 1 thread each, 100 games
+  10 games, 22 s
+  20 games, 27 s
+  30 games, 45 s
+  40 games, 51 s
+  50 games, 58 s
+  60 games, 71 s
+  70 games, 76 s
+  80 games, 91 s
+  90 games, 100 s
+  100 games, 114 s
+[19:49:22]   base vs Frank: 21 wins, 17 losses, 62 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+  10 games, 24 s
+  20 games, 28 s
+  30 games, 43 s
+  40 games, 49 s
+  50 games, 60 s
+  60 games, 72 s
+  70 games, 80 s
+  80 games, 90 s
+  90 games, 98 s
+  100 games, 113 s
+[19:51:16]   small vs Frank: 14 wins, 23 losses, 63 draws: 46% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+  10 games, 22 s
+  20 games, 26 s
+  30 games, 41 s
+  40 games, 50 s
+  50 games, 60 s
+  60 games, 71 s
+  70 games, 79 s
+  80 games, 89 s
+  90 games, 98 s
+  100 games, 112 s
+[19:53:08]   wide vs Frank: 20 wins, 25 losses, 55 draws: 48% ± 7% (95%) -> no clear difference (rough check; more games for a close call)
+  10 games, 23 s
+  20 games, 27 s
+  30 games, 43 s
+  40 games, 51 s
+  50 games, 62 s
+  60 games, 71 s
+  70 games, 79 s
+  80 games, 92 s
+  90 games, 99 s
+  100 games, 116 s
+[19:55:04]   deep vs Frank: 20 wins, 15 losses, 65 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+  10 games, 25 s
+  20 games, 27 s
+  30 games, 46 s
+  40 games, 51 s
+  50 games, 63 s
+  60 games, 73 s
+  70 games, 81 s
+  80 games, 92 s
+  90 games, 101 s
+  100 games, 117 s
+[19:57:02]   mlp vs Frank: 19 wins, 14 losses, 67 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+[19:57:02] === done after 3:28. Results (data/models/overnight1/results.txt):
+variant conv    hidden     val-loss   top-1   score against Frank (draws count half)
+base    16      256          1.3864   0.481   21 wins, 17 losses, 62 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+small   8       128          1.4466   0.448   14 wins, 23 losses, 63 draws: 46% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+wide    32      512          1.3668   0.494   20 wins, 25 losses, 55 draws: 48% ± 7% (95%) -> no clear difference (rough check; more games for a close call)
+deep    16      256,256      1.3721   0.486   20 wins, 15 losses, 65 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+mlp     0       512,256      1.4809   0.428   19 wins, 14 losses, 67 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)

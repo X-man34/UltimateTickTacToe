@@ -1,0 +1,21 @@
+Namespace(name='m32_16', widths='32,16', epochs=50, batch=1024, lr=0.003, wd=0.05, drop=0.0, seed=12345, threads=3, qfilter=1.0, power=1.0)
+  1  train 1.54318  val 1.46673  acc 0.4478  sec 0.9
+  2  train 1.42833  val 1.40731  acc 0.4641  sec 1.8
+  3  train 1.41120  val 1.39672  acc 0.4694  sec 2.7
+  4  train 1.39923  val 1.39334  acc 0.4683  sec 3.5
+  5  train 1.39086  val 1.39284  acc 0.4690  sec 4.4
+  6  train 1.38998  val 1.38892  acc 0.4704  sec 5.3
+  7  train 1.38524  val 1.38134  acc 0.4766  sec 6.1
+  8  train 1.38263  val 1.38211  acc 0.4735  sec 7.0
+  9  train 1.38082  val 1.37968  acc 0.4767  sec 7.9
+ 10  train 1.38657  val 1.38069  acc 0.4746  sec 8.7
+ 11  train 1.37791  val 1.38518  acc 0.4757  sec 9.6
+ 12  train 1.37698  val 1.37949  acc 0.4773  sec 10.5
+ 13  train 1.37542  val 1.37935  acc 0.4766  sec 11.4
+ 14  train 1.37497  val 1.37881  acc 0.4754  sec 12.3
+ 15  train 1.37328  val 1.37769  acc 0.4747  sec 13.1
+ 16  train 1.37211  val 1.37504  acc 0.4775  sec 14.0
+ 17  train 1.37099  val 1.37714  acc 0.4746  sec 14.8
+ 18  train 1.37110  val 1.37258  acc 0.4812  sec 15.7
+ 19  train 1.37078  val 1.39808  acc 0.4543  sec 16.6
+BEST 1.372581958770752 0.4811902344226837 1.368/0.571 1.402/0.489 1.419/0.426 1.373/0.453 1.300/0.503

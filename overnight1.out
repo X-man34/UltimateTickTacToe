@@ -1,0 +1,36 @@
+[16:28:26] === overnight1: 8 h budget on 24 cores (self-play at most 410 min, training ~50, evaluation ~20) ===
+[16:28:26] building the engine
+[16:28:34] 1/3 self-play: 4000 games, 500000 iterations a move with Frank's network -> data/selfplay/overnight1
+    self-play into data/selfplay/overnight1: 4000 games from id 1, 500000 iterations a move, 1 thread(s) a game, 24 games at a time, network: yes, stops starting games after 410 min
+        400/4000 games    23530 positions  X 94 O 8 draws 298  3 s/game  elapsed 0:18:42  left at most 2:48:18
+        800/4000 games    47200 positions  X 186 O 16 draws 598  3 s/game  elapsed 0:36:40  left at most 2:26:42
+       1200/4000 games    70842 positions  X 268 O 21 draws 911  3 s/game  elapsed 0:54:50  left at most 2:07:57
+       1600/4000 games    94392 positions  X 346 O 28 draws 1226  3 s/game  elapsed 1:13:00  left at most 1:49:30
+       2000/4000 games   118133 positions  X 432 O 32 draws 1536  3 s/game  elapsed 1:31:02  left at most 1:31:02
+       2400/4000 games   141532 positions  X 511 O 38 draws 1851  3 s/game  elapsed 1:48:54  left at most 1:12:36
+       2800/4000 games   165093 positions  X 607 O 43 draws 2150  3 s/game  elapsed 2:06:56  left at most 0:54:24
+       3200/4000 games   188725 positions  X 695 O 50 draws 2455  3 s/game  elapsed 2:25:13  left at most 0:36:18
+       3600/4000 games   212391 positions  X 795 O 55 draws 2750  3 s/game  elapsed 2:43:11  left at most 0:18:07
+       4000/4000 games   236165 positions  X 871 O 58 draws 3071  3 s/game  elapsed 3:01:08  left at most 0:00:00
+    done: 4000 games, 236165 positions (X 871 O 58 draws 3071)
+[19:29:45] self-play finished after 3:01: 4000 games, 376M
+[19:29:57] 2/3 training 5 variants in parallel (4 threads each)
+[19:42:34]   base: policy: validation cross entropy 1.3864, best epoch 88, top-1 agreement 0.481
+[19:42:34]   small: policy: validation cross entropy 1.4466, best epoch 57, top-1 agreement 0.448
+[19:47:28]   wide: policy: validation cross entropy 1.3668, best epoch 57, top-1 agreement 0.494
+[19:47:28]   deep: policy: validation cross entropy 1.3721, best epoch 81, top-1 agreement 0.486
+[19:47:28]   mlp: policy: validation cross entropy 1.4809, best epoch 74, top-1 agreement 0.428
+[19:47:28] training finished after 3:19
+[19:47:28] 3/3 evaluation: each variant against Frank, 500 ms a move, 1 thread each, 100 games
+[19:49:22]   base vs Frank: 21 wins, 17 losses, 62 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+[19:51:16]   small vs Frank: 14 wins, 23 losses, 63 draws: 46% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+[19:53:08]   wide vs Frank: 20 wins, 25 losses, 55 draws: 48% ± 7% (95%) -> no clear difference (rough check; more games for a close call)
+[19:55:04]   deep vs Frank: 20 wins, 15 losses, 65 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+[19:57:02]   mlp vs Frank: 19 wins, 14 losses, 67 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+[19:57:02] === done after 3:28. Results (data/models/overnight1/results.txt):
+variant conv    hidden     val-loss   top-1   score against Frank (draws count half)
+base    16      256          1.3864   0.481   21 wins, 17 losses, 62 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+small   8       128          1.4466   0.448   14 wins, 23 losses, 63 draws: 46% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+wide    32      512          1.3668   0.494   20 wins, 25 losses, 55 draws: 48% ± 7% (95%) -> no clear difference (rough check; more games for a close call)
+deep    16      256,256      1.3721   0.486   20 wins, 15 losses, 65 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+mlp     0       512,256      1.4809   0.428   19 wins, 14 losses, 67 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)

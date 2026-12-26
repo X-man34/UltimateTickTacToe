@@ -10,8 +10,9 @@ best. A **policy network** makes it smarter: for every position it says which mo
 the 81 cells), so the search looks at those first. A value network (a guess of who is winning, instead of playing quick random
 games to the end) exists too, but has never beaten plain playouts; the pipeline trains only policy networks.
 
-The current policy network is **frank** (trained on 2,883 self-play games); **bob** is the older, smaller-data one. Frank,
-Nova and Ada on the website use them.
+The best policy network is **eugene** (trained on the 4,000 games of the first overnight run); it guides Nova. **frank** (2,883
+games) guides Frank and generates the self-play data; **bob**, the oldest, guides Ada. Eugene is a different kind of network,
+a *route* policy (see "Route networks" below); bob and frank look at the board as a picture.
 
 The loop that improves a network:
 
@@ -68,8 +69,40 @@ the validation loss stalls, stopping after 12 epochs without improvement.
 Python: the script uses `$PYTHON` if set, else `~/.cache/uttt-venv-pypi/bin/python` (PyPI PyTorch; on this machine the
 PyTorch CPU index is unreachable), else `uv run` with `tools/train`'s project. Self-play needs no Python.
 
+Provenance: every directory the pipeline or a trainer writes gets a `command.txt` with the exact command, the commit (marked
+`+changes` if the working tree differed) and the time, so any model can be made again.
+
 Data: a game of ~70 positions is about 110 KB; 4000 games are about 450 MB (git-ignored under `data/selfplay/`). Logs stay small:
 `pipeline.log` plus one `train.log` per variant, a few hundred lines each.
+
+What the first real run (`overnight1`) found: none of the five shapes separated from Frank (46 to 52%), so a bigger or
+different network of this kind is not the lever. The route network below, trained on the same games, was.
+
+## Route networks (Eugene)
+
+A route policy does not read the board as a picture. For every legal move it computes 96 features that a player would look at:
+lines and threats in the board the move is played in (its *source*) and in the board it sends the opponent to (its
+*destination*, possibly a closed board, which means a free choice), immediate wins and blocks, open boards, possible returns.
+One small network scores every move from its features (Eugene: hidden layers of 32 and 16), and a softmax over the legal moves
+gives the policy. Rotating or mirroring the board gives the same features, so the network needs no symmetry augmentation and
+has few weights (Eugene's file is 15 KB, Frank's 1.4 MB). Optional rounds of message passing between the nine boards
+(`--rounds 1` to `4`) let it look further; Eugene uses none.
+
+```
+cd tools/train
+$PYTHON train_route.py ../../data/selfplay/overnight1 ../../data/models/<name> --threads 8     # Eugene's shape is the default
+$PYTHON policy_match.py ../../data/models/<name>/policyNetwork.uttn ../../data/models/<name>/matches --blocks 3
+```
+
+- The features are computed by the Rust code (`engine/uttt-nn/src/route/features.rs`); the trainer gets them through a pipe
+  (`engine/uttt-nn/examples/policy_data.rs`), so training and the engine cannot disagree. After training, `train_route.py`
+  checks that Rust predicts what PyTorch does.
+- `policy_match.py` plays 100-game blocks against Frank at the overnight time control (0.5 s a move, one thread), with fresh
+  seeds per block; `--prior-delay` and `--policy-c` try search settings for the candidate only.
+- Results: 69%, 66% and 60.5% against Frank. The 69% belongs to the checkpoint that was picked as the best, so it flatters;
+  the two fresh blocks are the honest measure.
+- Eugene's exact training options were not recorded; `train_route.py` now writes them to `command.txt` in its output directory.
+- Format: `.uttn` version 2 (`engine/FORMATS.md`). Only the Rust engine and the website load it, not the Java app.
 
 ## Reading the results
 
@@ -100,9 +133,11 @@ When a variant clearly beats frank:
 3. **Website:** add it to `web/public/networks/networks.json` (the build copies `data/models/<name>/policyNetwork.uttn`), give
    it a search method in the opponent maker (`BASES` in `web/src/lib/opponents.ts`) and, if it replaces frank, point the
    characters that use frank (Frank, Nova) at it in `web/src/lib/presets.json`.
+   For a route network also set the character's search settings (Nova uses `policyC` 3.5, `rolloutHeuristic` 0.75,
+   `growingExploration` 1.0, `maxNodes` 8M in `presets.json`).
 4. **Re-tune and re-check:** revisit the prior delay (`prior_delay` in `engine/uttt-mcts/src/search.rs`, see TODO.md), then
    re-match the characters so their difficulty stays where it is (TODO.md, "Stronger and faster engine") and re-run
-   `uttt-cli tournament web/src/lib/presets.json`.
+   `uttt-cli tournament web/src/lib/presets.json --pairs all`.
 5. **Java desktop app** (while it exists): it loads networks from evaluator zips in
    `src/main/resources/.../networks/` (`tools/train/uttt_model.py write_evaluator_zip` makes one).
 6. **Next round:** self-play with the new network (`--policy` in `uttt-cli selfplay`; the pipeline uses frank, change `FRANK`
@@ -116,6 +151,7 @@ When a variant clearly beats frank:
 | The pipeline | `tools/policy_pipeline.sh` |
 | Formats: network input, `.uttn`, `.utg` | `engine/FORMATS.md` |
 | Network model and training | `tools/train/uttt_model.py`, `tools/train/train.py`, `tools/train/uttt_data.py` |
+| Route networks (Eugene) | `tools/train/train_route.py`, `route_model.py`, `policy_match.py`; `engine/uttt-nn/src/route/` |
 | Inference in the engine | `engine/uttt-nn/` |
 | Matches between engines or settings | `uttt-cli versus`, `tools/engine_check.sh`, `uttt-cli tournament` |
 

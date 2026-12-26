@@ -72,13 +72,14 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    /* leaves room for the evaluation bar beside it on a phone */
-    width: min(86vw, 560px, calc(100vw - 60px));
+    gap: var(--board-gap, 10px);
+    /* the page may set --board-size (the phone layout fits the board to the screen); otherwise this leaves room for the
+       evaluation bar beside it */
+    width: var(--board-size, min(86vw, 560px, calc(100vw - 60px)));
     box-sizing: border-box;
     aspect-ratio: 1;
     background: var(--grid);
-    padding: 10px;
+    padding: var(--board-gap, 10px);
     border-radius: 12px;
   }
   .sub {

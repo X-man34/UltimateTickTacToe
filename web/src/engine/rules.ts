@@ -11,4 +11,11 @@ export async function newGame(): Promise<Game> {
   return new Game()
 }
 
+/** the Game class, once the wasm module is loaded (for code that needs to make games without waiting) */
+export async function gameClass(): Promise<typeof Game> {
+  loaded ??= init()
+  await loaded
+  return Game
+}
+
 export type { Game }

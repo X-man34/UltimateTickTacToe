@@ -1,6 +1,5 @@
 # Builds the web version (Rust engine -> WebAssembly, Svelte site) and deploys it to Netlify.
 # Needs repository secrets NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID. Pull requests get a preview deploy, main the real one.
-# Not yet run: written alongside the code, check the first run.
 name: web
 on:
   push:
@@ -11,8 +10,18 @@ on:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    # at job level so that the deploy step's `if` can see them (a step's own env is not visible to its `if`)
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
     steps:
       - uses: actions/checkout@v4
+      # Regression guard: the scripts once lost their executable bit (a copy on Windows), and the build failed with
+      # "Permission denied". Fix a failure here with: git update-index --chmod=+x <script>
+      - name: Scripts are executable
+        run: |
+          bad=$(git ls-files -s '*.sh' gradlew | awk '$1 != "100755" { print $4 }')
+          if [ -n "$bad" ]; then echo "not executable in git: $bad"; exit 1; fi
       - name: Rust (stable and nightly with rust-src, wasm32 target)
         run: |
           rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
@@ -31,15 +40,13 @@ jobs:
           node-version: 22
       - name: Build
         run: |
-          engine/uttt-wasm/build.sh
-          cd web && npm ci && npm run check && npm run build
+          # through bash, so the build does not depend on the script's executable bit surviving a checkout
+          bash engine/uttt-wasm/build.sh
+          cd web && npm ci && npm run check && npm test && npm run build
       - name: Browser test
-        run: cd web && npx playwright-core install chromium && CHROME=$(node -e "console.log(require('playwright-core').chromium.executablePath())") npm run e2e
+        run: cd web && npx playwright-core install --with-deps chromium && npm run e2e
       - name: Deploy to Netlify
         if: env.NETLIFY_AUTH_TOKEN != ''
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         run: |
           cd web
           if [ "${{ github.event_name }}" = "push" ]; then PROD=--prod; else PROD=; fi

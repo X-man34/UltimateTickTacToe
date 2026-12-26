@@ -13,10 +13,11 @@
 # 3. Evaluation: every variant plays Frank at equal time a move (EVAL_MS, one thread each, same machine), 100 games.
 #    A bigger network is slower per call, so this measures what matters: strength for the time.
 # Results and logs: data/models/NAME/ (pipeline.log, one directory per variant with train.log and policyNetwork.uttn,
-# results.txt). The console shows one line per stage and progress every few minutes; logs stay around a megabyte.
+# results.txt, command.txt with the exact commands; each variant's train.py adds its own). The console shows one line per stage and progress every few minutes; logs stay around a megabyte.
 #
 # Nothing is replaced automatically: if a variant beats Frank clearly, copy it into data/models/ and the website yourself.
 set -euo pipefail
+INVOCATION="$0 $*"
 cd "$(dirname "$0")/.."
 
 NAME="policy-$(date +%Y%m%d-%H%M)"
@@ -54,6 +55,12 @@ DATA="data/selfplay/$NAME"
 OUT="data/models/$NAME"
 mkdir -p "$OUT"
 LOG="$OUT/pipeline.log"
+COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+git diff --quiet HEAD 2>/dev/null || COMMIT="$COMMIT+changes"
+# how this run was made, so any model can be made again (appended: a re-run with --skip-selfplay adds its own lines)
+record() { local dir=$1; shift; printf '%s\n' "$*" >> "$dir/command.txt"; }
+record "$OUT" "# $(date '+%Y-%m-%d %H:%M'), commit $COMMIT, in $PWD"
+record "$OUT" "$INVOCATION"
 FRANK="$PWD/data/models/frank/policyNetwork.uttn"
 CLI="engine/target/release/uttt-cli"
 START=$(date +%s)
@@ -78,8 +85,11 @@ say "building the engine"
 if [ "$SKIP_SELFPLAY" -eq 0 ]; then
   say "1/3 self-play: $GAMES games, $ITERATIONS iterations a move with Frank's network -> $DATA"
   # the engine prints ~50 progress lines; all of them go to the log, every 5th to the console
-  "$CLI" selfplay --out "$DATA" --games "$GAMES" --iterations "$ITERATIONS" --policy "$FRANK" --jobs "$JOBS" \
-    --minutes "$SELFPLAY_MIN" 2>&1 | tee -a "$LOG" | awk 'NR % 5 == 1 || /done:/ { print "    " $0; fflush() }'
+  SELFPLAY=("$CLI" selfplay --out "$DATA" --games "$GAMES" --iterations "$ITERATIONS" --policy "$FRANK" --jobs "$JOBS" --minutes "$SELFPLAY_MIN")
+  mkdir -p "$DATA"
+  record "$DATA" "# $(date '+%Y-%m-%d %H:%M'), commit $COMMIT, by $INVOCATION"
+  record "$DATA" "${SELFPLAY[*]}"
+  "${SELFPLAY[@]}" 2>&1 | tee -a "$LOG" | awk 'NR % 5 == 1 || /done:/ { print "    " $0; fflush() }'
   say "self-play finished after $(elapsed): $(ls "$DATA" | grep -c '^game_') games, $(du -sh "$DATA" | cut -f1)"
 fi
 ls "$DATA"/game_*.utg >/dev/null 2>&1 || { say "no games in $DATA"; exit 1; }

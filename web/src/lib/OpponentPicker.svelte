@@ -31,13 +31,13 @@
       >
         <span class="icon" aria-hidden="true">{o.icon}</span>
         <span class="name">{o.name}</span>
-        <span class={['badge', { 'two-players': o.kind === 'human' }]} data-level={level(o.difficulty)}>{o.difficulty}</span>
+        <span class={['badge', { 'two-players': o.kind === 'human', online: o.kind === 'online' }]} data-level={level(o.difficulty)}>{o.difficulty}</span>
       </button>
       {#if !o.builtIn}
         <button class="edit" title={`Edit ${o.name}`} aria-label={`Edit ${o.name}`} {disabled} onclick={() => onedit(o.id)} data-testid="edit-opponent">✎</button>
       {/if}
       <span class={['tip', { left: i % 3 === 0, right: i % 3 === 2 }]} id={`tip-${o.id}`} role="tooltip" data-testid={`tip-${o.id}`}>
-        <strong>{o.name}</strong>{o.kind === 'human' ? '' : ` · ${o.difficulty}`}<br />{describe(o)}
+        <strong>{o.name}</strong>{o.kind === 'human' || o.kind === 'online' ? '' : ` · ${o.difficulty}`}<br />{describe(o)}
       </span>
     </div>
   {/each}
@@ -95,6 +95,7 @@
   .badge[data-level='4'] { background: #d1495b; }
   .badge[data-level='5'] { background: #8e5bd8; }
   .badge.two-players { background: var(--accent); }
+  .badge.online { background: #2a9d8f; }
   .make { justify-content: center; padding-bottom: 10px; border-style: dashed; }
   .make .icon { opacity: 0.7; }
   .edit {

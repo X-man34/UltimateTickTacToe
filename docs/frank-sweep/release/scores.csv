@@ -1,0 +1,2 @@
+matchup,first_game,wins,losses,draws,score_pct,margin95_pp,as_x_pct,as_o_pct,settings
+release,100000,27,14,59,56.5,6.18,70.0,43.0,"{""growingExploration"": 1.0, ""policyC"": 3.5, ""rolloutHeuristic"": 0.75}"

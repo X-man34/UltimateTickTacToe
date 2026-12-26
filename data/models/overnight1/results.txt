@@ -1,0 +1,6 @@
+variant conv    hidden     val-loss   top-1   score against Frank (draws count half)
+base    16      256          1.3864   0.481   21 wins, 17 losses, 62 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+small   8       128          1.4466   0.448   14 wins, 23 losses, 63 draws: 46% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+wide    32      512          1.3668   0.494   20 wins, 25 losses, 55 draws: 48% ± 7% (95%) -> no clear difference (rough check; more games for a close call)
+deep    16      256,256      1.3721   0.486   20 wins, 15 losses, 65 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)
+mlp     0       512,256      1.4809   0.428   19 wins, 14 losses, 67 draws: 52% ± 6% (95%) -> no clear difference (rough check; more games for a close call)

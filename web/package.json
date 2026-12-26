@@ -8,8 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "relays": "node tests/check-relays.mjs",
     "engine": "bash ../engine/uttt-wasm/build.sh",
     "e2e": "node tests/e2e.mjs",
+    "test:all": "(cd ../engine && cargo test) && npm run engine && npm run check && npm test && npm run build && npm run e2e",
     "networks": "node scripts/copy-networks.mjs",
     "predev": "node scripts/copy-networks.mjs",
     "prebuild": "node scripts/copy-networks.mjs"
@@ -22,6 +25,12 @@
     "svelte": "^5.61.0",
     "svelte-check": "^4.8.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
+  },
+  "dependencies": {
+    "nostr-tools": "^2.26.1",
+    "qrcode-generator": "^2.0.4"
   }
 }

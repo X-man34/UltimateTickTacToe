@@ -23,7 +23,7 @@ export interface Opponent {
   /** with a time limit: how long to think; with iterations: the most it may take on a slow device */
   thinkSeconds: number
   /** a bot, or another person at the same device (pass and play) */
-  kind?: 'bot' | 'human'
+  kind?: 'bot' | 'human' | 'online'
   /** 0 (full strength) to 100 */
   stupidity: number
   /** search threads; 0 means all of them */
@@ -94,6 +94,17 @@ export const FRIEND: Opponent = {
   kind: 'human',
   endCondition: 'time',
   iterations: 0,
+}
+
+/** a friend on another device, through a join link; the second card of the gallery */
+export const ONLINE: Opponent = {
+  ...FRIEND,
+  id: 'online',
+  name: 'Online friend',
+  icon: '🌐',
+  difficulty: 'Online',
+  blurb: 'Play a friend on another device: send them a link or a code. Includes a chat.',
+  kind: 'online',
 }
 
 const KEY = 'uttt.opponents'

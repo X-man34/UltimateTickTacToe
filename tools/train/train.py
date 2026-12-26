@@ -12,6 +12,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+import provenance
 import uttt_data as data
 import uttt_model as model
 
@@ -153,6 +154,7 @@ def main():
     print(f"{len(x)} positions from {len(np.unique(ids))} games, {is_val.sum()} validation positions")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    provenance.record(out)
     t0 = time.time()
 
     if args.with_value:
